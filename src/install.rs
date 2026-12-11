@@ -114,7 +114,7 @@ fn create_shortcut(target: &Path) -> windows::core::Result<()> {
         if let Some(dir) = target.parent() {
             link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
         }
-        link.SetDescription(w!("웹페이지를 바탕화면 배경으로 띄우기"))?;
+        link.SetDescription(&HSTRING::from(t!("install.shortcut_desc")))?;
         link.cast::<IPersistFile>()?.Save(&HSTRING::from(path.as_os_str()), true)
     }
 }
@@ -220,11 +220,7 @@ pub fn activate_running() {
 }
 
 pub fn uninstall() {
-    let answer = util::message_box(
-        None,
-        "DashWall 을 제거할까요?\n\n자동 실행, 시작 메뉴 바로가기, 설정과 로그인 정보도 함께 지웁니다.",
-        MB_YESNO | MB_ICONQUESTION,
-    );
+    let answer = util::message_box(None, t!("uninstall.confirm"), MB_YESNO | MB_ICONQUESTION);
     if answer != IDYES {
         return;
     }
@@ -247,11 +243,8 @@ pub fn uninstall() {
         let _ = retry(|| std::fs::remove_dir_all(dir).is_ok());
     }
 
-    let text = if data_removed {
-        "DashWall 을 제거했습니다.".to_string()
-    } else {
-        format!("DashWall 을 제거했습니다.\n\n일부 파일을 지우지 못했습니다. 직접 지워 주세요:\n{}", data.display())
-    };
+    let text =
+        if data_removed { t!("uninstall.done").to_string() } else { t!("uninstall.partial", path = data.display()) };
     util::message_box(None, &text, if data_removed { MB_ICONINFORMATION } else { MB_ICONWARNING });
 
     // 실행 중인 exe 는 지울 수 없으므로, 이 프로세스가 끝난 뒤 cmd 가 설치 폴더를 지운다

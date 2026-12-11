@@ -1,5 +1,7 @@
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+mod i18n;
 mod app;
 mod desktop;
 mod install;
@@ -27,15 +29,18 @@ fn main() {
         // 되돌린 이전 버전은 이 프로세스가 끝나길 10초까지만 기다리므로, 메시지를 닫은 뒤에 실행한다
         let rollback = updater::can_rollback();
         let text = if rollback {
-            format!("새 버전(v{})에서 오류가 나서 이전 버전으로 되돌려 다시 시작합니다.\n\n{info}", updater::VERSION)
+            t!("error.panic_rollback", version = updater::VERSION, info = info)
         } else {
-            format!("예기치 못한 오류로 종료합니다.\n\n{info}")
+            t!("error.panic", info = info)
         };
         util::message_box(None, &text, MB_ICONERROR);
         if rollback {
             updater::rollback_on_panic();
         }
     }));
+
+    // 화면 언어: 설정에서 고른 언어, 없으면 Windows 표시 언어
+    i18n::set_language(&settings::get().language);
 
     if std::env::args().any(|a| a == install::UNINSTALL_ARG) {
         install::uninstall();

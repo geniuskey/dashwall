@@ -97,6 +97,7 @@ URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕
 | AutoUpdate | true | 새 버전 자동 업데이트 |
 | PauseWhenHidden | true | 배경화면이 가려져 있으면(전체 화면·최대화 창, 화면 잠금, 디스플레이 꺼짐) 대시보드를 멈춤 |
 | InteractiveTimeoutSeconds | 60 | 조작 모드에서 입력이 없으면 배경화면으로 돌아가는 시간(초) |
+| Language | | 화면 언어 (`en`, `ko`). 비우면 Windows 표시 언어를 따르고, 지원하지 않는 언어면 영어 |
 | BrowserArguments | | WebView2 추가 인자. 사내 Windows 통합 인증(NTLM/Kerberos)이 자동으로 안 되면 `--auth-server-allowlist=*.corp.example.com` |
 
 브라우저 프로필(쿠키 등)은 `%LOCALAPPDATA%\DashWall\WebView2` 에 저장된다.
@@ -128,6 +129,12 @@ git tag -a v0.0.3 -m "..." && git push origin v0.0.3
 자동 업데이트는 인증 없이 Release 를 받으므로 저장소가 public 이어야 한다.
 
 실행에는 WebView2 런타임이 필요하다 (Windows 10 최신 업데이트 / Windows 11 에는 기본 포함).
+
+## 번역
+
+화면 문구는 `src/locales/<언어 코드>.json` 에 키별로 있다 (`{이름}` 은 실행 중에 값으로 바뀌는 자리). Rust 코드는 `t!("키")`·`t!("키", 이름 = 값)`, 설정 창·로그인 툴바 HTML 은 `data-t="키"` 로 쓴다.
+
+언어를 더하려면 `en.json` 을 복사해 번역하고 `src/i18n.rs` 의 `LOCALES` 에 한 줄 넣는다. 빠진 키는 영어로 보이고, `cargo test` 가 키 이름과 자리 표시자가 영어와 맞는지 확인한다. 확인용으로 환경 변수 `DASHWALL_LANG=en` 처럼 언어를 강제할 수 있다 (설정의 Language 가 비어 있을 때).
 
 ## 아이콘
 

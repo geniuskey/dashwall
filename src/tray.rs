@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use windows::core::{w, HSTRING, PCWSTR};
+use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE,
@@ -77,21 +77,23 @@ pub fn balloon(hwnd: HWND, title: &str, text: &str, warning: bool) {
 pub fn show_menu(hwnd: HWND, paused: bool, update_ready: Option<&str>) -> usize {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return 0 };
-        let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS, w!("설정..."));
-        let _ = AppendMenuW(menu, MF_STRING, ID_INTERACT, w!("배경화면 조작 모드\tCtrl+Alt+D"));
-        let _ = AppendMenuW(menu, MF_STRING, ID_REFRESH, w!("새로고침"));
-        let _ =
-            AppendMenuW(menu, MF_STRING | (if paused { MF_CHECKED } else { MF_UNCHECKED }), ID_PAUSE, w!("일시 정지"));
+        let item = |flags: MENU_ITEM_FLAGS, id: usize, text: &str| {
+            let _ = AppendMenuW(menu, MF_STRING | flags, id, &HSTRING::from(text));
+        };
+        item(MF_UNCHECKED, ID_SETTINGS, t!("tray.settings"));
+        item(MF_UNCHECKED, ID_INTERACT, t!("tray.interact"));
+        item(MF_UNCHECKED, ID_REFRESH, t!("tray.refresh"));
+        item(if paused { MF_CHECKED } else { MF_UNCHECKED }, ID_PAUSE, t!("tray.pause"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, ID_LOGIN, w!("로그인 창 열기"));
-        let update = HSTRING::from(match update_ready {
-            Some(v) => format!("다시 시작하여 v{v} 적용"),
-            None => format!("업데이트 확인 (현재 v{})", updater::VERSION),
-        });
-        let _ = AppendMenuW(menu, MF_STRING, ID_UPDATE, PCWSTR(update.as_ptr()));
-        let _ = AppendMenuW(menu, MF_STRING, ID_LOGS, w!("로그 폴더 열기"));
+        item(MF_UNCHECKED, ID_LOGIN, t!("tray.login"));
+        let update = match update_ready {
+            Some(v) => t!("tray.restart_to_apply", v = v),
+            None => t!("tray.check_update", version = updater::VERSION),
+        };
+        item(MF_UNCHECKED, ID_UPDATE, &update);
+        item(MF_UNCHECKED, ID_LOGS, t!("tray.logs"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, ID_EXIT, w!("종료"));
+        item(MF_UNCHECKED, ID_EXIT, t!("tray.exit"));
         // 더블클릭 동작(설정)을 굵게 표시
         let _ = SetMenuDefaultItem(menu, ID_SETTINGS as u32, 0);
 

@@ -121,14 +121,7 @@ pub fn run() {
 
     if let Err(e) = web::init_environment(&settings::get().browser_arguments) {
         log!("WebView2 시작 실패: {e}");
-        util::message_box(
-            None,
-            &format!(
-                "WebView2 를 시작하지 못했습니다.\n\
-                 WebView2 런타임이 없다면 https://go.microsoft.com/fwlink/p/?LinkId=2124703 에서 설치해 주세요.\n\n{e}"
-            ),
-            MB_ICONERROR,
-        );
+        util::message_box(None, &t!("error.webview_start", e = e), MB_ICONERROR);
         tray::remove(hwnd);
         return;
     }
@@ -144,11 +137,7 @@ pub fn run() {
         balloon(Balloon::None, &e, true);
     }
     if !hotkey_ok {
-        balloon(
-            Balloon::None,
-            "Ctrl+Alt+D 를 다른 프로그램이 쓰고 있어 조작 모드 단축키를 등록하지 못했습니다. 트레이 메뉴를 이용하세요.",
-            true,
-        );
+        balloon(Balloon::None, t!("notice.hotkey_busy"), true);
     }
     unsafe {
         SetTimer(Some(hwnd), TIMER_UPDATE, UPDATE_FIRST_MS, None);
@@ -206,7 +195,7 @@ pub fn notify_login_required() {
     }
     LAST_LOGIN_NOTICE.with(|t| t.set(Some(Instant::now())));
     log!("로그인 필요 알림");
-    balloon(Balloon::Login, "대시보드 로그인이 필요합니다. 여기를 클릭해 로그인하세요.", true);
+    balloon(Balloon::Login, t!("notice.login_needed"), true);
 }
 
 /// 페이지를 몇 분째 열지 못할 때. 30분에 한 번만 알린다.
@@ -217,16 +206,12 @@ pub fn notify_unreachable(reason: &str) {
     }
     LAST_UNREACHABLE_NOTICE.with(|t| t.set(Some(Instant::now())));
     log!("연결 실패 알림: {reason}");
-    balloon(
-        Balloon::None,
-        &format!("대시보드를 몇 분째 열지 못하고 있습니다.\n{reason}\n30초마다 다시 시도합니다."),
-        true,
-    );
+    balloon(Balloon::None, &t!("notice.unreachable", reason = reason), true);
 }
 
 /// 트레이 툴팁을 지금 상태로
 pub fn refresh_status() {
-    let status = if is_paused() { "일시 정지".to_string() } else { wall::status() };
+    let status = if is_paused() { t!("status.paused").to_string() } else { wall::status() };
     tray::set_tip(main_hwnd(), &format!("DashWall — {status}"));
 }
 
@@ -242,7 +227,7 @@ pub fn restart_requested() -> bool {
 fn check_update(manual: bool) {
     let cmd = if manual { CMD_UPDATE_MANUAL } else { CMD_UPDATE_AUTO };
     if !updater::check_async(main_hwnd(), WM_COMMAND_LATER, cmd) && manual {
-        util::message_box(None, "업데이트를 확인하고 있습니다. 잠시 후 다시 시도해 주세요.", MB_ICONINFORMATION);
+        util::message_box(None, t!("update.busy"), MB_ICONINFORMATION);
     }
 }
 
@@ -255,16 +240,14 @@ fn on_update_result(manual: bool) {
         None => {}
     }
     match result {
-        Some(updater::Outcome::Installed(v)) => balloon(
-            Balloon::Restart,
-            &format!("v{v} 업데이트를 받았습니다. 여기를 클릭하면 다시 시작해 적용합니다. (다음 실행 때 자동 적용)"),
-            false,
-        ),
+        Some(updater::Outcome::Installed(v)) => balloon(Balloon::Restart, &t!("update.ready", v = v), false),
         Some(updater::Outcome::UpToDate) if manual => {
-            util::message_box(None, &format!("최신 버전입니다. (v{})", updater::VERSION), MB_ICONINFORMATION);
+            let text = t!("update.latest", version = updater::VERSION);
+            util::message_box(None, &text, MB_ICONINFORMATION);
         }
         Some(updater::Outcome::Failed(e)) if manual => {
-            util::message_box(None, &format!("업데이트하지 못했습니다.\n\n{e}"), MB_ICONWARNING);
+            let text = t!("update.failed", e = e);
+            util::message_box(None, &text, MB_ICONWARNING);
         }
         _ => {}
     }
@@ -332,7 +315,7 @@ fn on_recover_timer(hwnd: HWND) {
         RECOVERIES.with(|r| r.borrow_mut().clear());
         RECOVER_BACKOFF.with(|b| b.set(true));
         log!("복구가 너무 잦아 10분 쉼");
-        balloon(Balloon::None, "대시보드가 계속 비정상 종료되어 10분 뒤에 다시 시도합니다.", true);
+        balloon(Balloon::None, t!("notice.crash_loop"), true);
         unsafe {
             SetTimer(Some(hwnd), TIMER_RECOVER, RECOVER_BACKOFF_MS, None);
         }
@@ -345,7 +328,7 @@ fn on_recover_timer(hwnd: HWND) {
         settings_ui::close();
         wall::destroy_all();
         if let Err(e) = web::init_environment(&settings::get().browser_arguments) {
-            report_error(&format!("WebView2 를 다시 시작하지 못했습니다.\n\n{e}"));
+            report_error(&t!("error.webview_restart", e = e));
             return;
         }
     }

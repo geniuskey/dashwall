@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use windows::core::{w, PCWSTR};
+use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, GetStockObject, MonitorFromPoint, MonitorFromWindow, HBRUSH, MONITORINFO,
@@ -11,11 +11,11 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::{app, desktop, settings, util, web};
+use crate::{app, desktop, i18n, settings, util, web};
 
 const CLASS: PCWSTR = w!("DashWallSettings");
 
-/// 설정 페이지. `__DATA__` 자리에 설정 JSON 이 들어간다.
+/// 설정 페이지. `__DATA__` 에 설정 JSON, `__L10N__` 에 화면 문구(settings.* 키)가 들어간다.
 const HTML: &str = include_str!("settings.html");
 
 /// 페이지 기준 창 너비 (CSS 픽셀). 높이는 페이지가 내용에 맞춰 알려 준다.
@@ -58,7 +58,7 @@ pub fn show() {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("DashWall 설정"),
+            &HSTRING::from(t!("settings.window_title")),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
             work.left,
             work.top,
@@ -90,7 +90,7 @@ pub fn close() {
 
 fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>) {
     let Some(controller) = controller else {
-        app::report_error("WebView2 를 초기화하지 못했습니다.");
+        app::report_error(t!("error.webview_init"));
         return;
     };
     if !WINDOW.with(|w| w.borrow().as_ref().is_some_and(|w| w.hwnd == hwnd)) {
@@ -112,6 +112,8 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>) {
     let mut data = serde_json::to_value(settings::get()).unwrap_or_default();
     data["Autostart"] = settings::autostart_enabled().into();
     data["Version"] = env!("CARGO_PKG_VERSION").into();
+    data["Languages"] =
+        i18n::languages().iter().map(|(code, name)| serde_json::json!({ "Code": code, "Name": name })).collect();
     let names = desktop::friendly_names();
     let detected: Vec<serde_json::Value> = desktop::monitors()
         .iter()
@@ -130,7 +132,11 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>) {
         })
         .collect();
     data["Detected"] = detected.into();
-    web::navigate_to_string(&webview, &HTML.replace("__DATA__", &web::json_for_script(&data)));
+    let html = HTML
+        .replace("__LANG__", i18n::lang())
+        .replace("__L10N__", &web::json_for_script(&i18n::page_strings("settings.")))
+        .replace("__DATA__", &web::json_for_script(&data));
+    web::navigate_to_string(&webview, &html);
 
     WINDOW.with(|w| {
         if let Some(w) = w.borrow_mut().as_mut() {
@@ -145,10 +151,8 @@ fn on_message(hwnd: HWND, webview: &ICoreWebView2, message: &str) {
         "save" => {
             let Ok(mut s) = serde_json::from_value::<settings::Settings>(m["data"].clone()) else { return };
             let Some(url) = settings::normalize_url(&s.url) else {
-                web::post_json(
-                    webview,
-                    r#"{"error":"http:// 또는 https:// 로 시작하는 올바른 URL 을 입력해 주세요.","field":"url"}"#,
-                );
+                let msg = t!("error.invalid_url");
+                web::post_json(webview, &serde_json::json!({ "error": msg, "field": "url" }).to_string());
                 return;
             };
             s.url = url;
@@ -158,14 +162,14 @@ fn on_message(hwnd: HWND, webview: &ICoreWebView2, message: &str) {
                     continue;
                 }
                 let Some(u) = settings::normalize_url(u) else {
-                    let msg = format!("모니터별 URL 이 올바르지 않습니다: {u}");
+                    let msg = t!("error.invalid_monitor_url", url = u);
                     web::post_json(webview, &serde_json::json!({ "error": msg, "monitor": mon.id }).to_string());
                     return;
                 };
                 mon.url = u;
             }
             if let Err(e) = settings::save(s) {
-                web::post_json(webview, &serde_json::json!({ "error": format!("저장 실패: {e}") }).to_string());
+                web::post_json(webview, &serde_json::json!({ "error": t!("error.save_failed", e = e) }).to_string());
                 return;
             }
             settings::set_autostart(m["autostart"].as_bool().unwrap_or(false));

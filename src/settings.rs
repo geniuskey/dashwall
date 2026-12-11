@@ -29,6 +29,8 @@ pub struct Settings {
     pub auto_update: bool,
     /// 배경화면이 가려져 있으면(전체 화면·최대화 창, 화면 잠금, 디스플레이 꺼짐) 대시보드를 멈춘다
     pub pause_when_hidden: bool,
+    /// 화면 언어 (en, ko ...). 비어 있으면 Windows 표시 언어를 따른다.
+    pub language: String,
     /// 모니터별 설정. 목록에 없는 모니터는 주 모니터이거나 AllMonitors 면 기본 URL 을 표시.
     pub monitors: Vec<MonitorSetting>,
 }
@@ -57,6 +59,7 @@ impl Default for Settings {
             interactive_timeout_seconds: 60,
             auto_update: true,
             pause_when_hidden: true,
+            language: String::new(),
             monitors: Vec::new(),
         }
     }
@@ -92,6 +95,9 @@ impl Settings {
         self.persist_days = self.persist_days.clamp(1, 365);
         self.browser_arguments = self.browser_arguments.trim().to_string();
         self.interactive_timeout_seconds = self.interactive_timeout_seconds.clamp(10, 3600);
+        if !crate::i18n::is_supported(&self.language) {
+            self.language.clear();
+        }
         self
     }
 }
@@ -128,11 +134,8 @@ fn load() -> Settings {
             let kept = std::fs::copy(file(), &backup).is_ok();
             crate::log!("settings.json 을 읽지 못함 (백업 {}): {e}", if kept { "함" } else { "실패" });
             LOAD_ERROR.with(|l| {
-                *l.borrow_mut() = Some(if kept {
-                    "설정 파일이 손상되어 기본값으로 시작합니다. 원래 파일은 settings.json.bak 에 있습니다.".into()
-                } else {
-                    format!("설정 파일을 읽지 못해 기본값으로 시작합니다. ({e})")
-                })
+                *l.borrow_mut() =
+                    Some(if kept { t!("settings.load.damaged").into() } else { t!("settings.load.unreadable", e = e) })
             });
             Settings::default()
         }
@@ -161,6 +164,7 @@ pub fn save(s: Settings) -> std::io::Result<()> {
     let tmp = dir().join("settings.json.tmp");
     std::fs::write(&tmp, serde_json::to_string_pretty(&s).unwrap_or_default())?;
     std::fs::rename(&tmp, file())?;
+    crate::i18n::set_language(&s.language);
     CURRENT.with(|c| *c.borrow_mut() = s);
     Ok(())
 }

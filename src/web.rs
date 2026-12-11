@@ -43,7 +43,7 @@ pub fn init_environment(browser_arguments: &str) -> std::result::Result<(), Stri
     )
     .map_err(|e| format!("{e:?}"))?;
 
-    let env = rx.recv().ok().flatten().ok_or_else(|| "WebView2 환경을 만들지 못했습니다.".to_string())?;
+    let env = rx.recv().ok().flatten().ok_or_else(|| t!("error.webview_env").to_string())?;
     ENV.with(|e| *e.borrow_mut() = Some(env));
     Ok(())
 }

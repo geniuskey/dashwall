@@ -28,7 +28,7 @@ const BADGE_SHOW: &str = r#"(() => {
   if (!b) {
     b = document.createElement('div');
     b.id = '__dashwall_badge';
-    b.textContent = '조작 모드 — Esc 또는 Ctrl+Alt+D 로 배경화면으로 돌아가기';
+    b.textContent = __BADGE_TEXT__;
     Object.assign(b.style, {position:'fixed', top:'14px', left:'50%', transform:'translateX(-50%)',
       zIndex:'2147483647', background:'rgba(0,103,192,.94)', color:'#fff', padding:'8px 18px',
       borderRadius:'18px', font:'600 13px "Segoe UI","Malgun Gothic",sans-serif',
@@ -131,7 +131,7 @@ fn build() {
         return;
     }
     let Some(host) = desktop::find_host() else {
-        app::report_error("바탕화면(Progman) 창을 찾지 못했습니다. 탐색기가 실행 중인지 확인해 주세요.");
+        app::report_error(t!("error.no_progman"));
         return;
     };
 
@@ -177,7 +177,7 @@ fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
         )
     };
     let Ok(hwnd) = hwnd else {
-        app::report_error("배경화면 창을 만들지 못했습니다.");
+        app::report_error(t!("error.wall_window"));
         return;
     };
     WALLS.with(|w| {
@@ -200,7 +200,7 @@ fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
 
 fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: String, s: settings::Settings) {
     let Some(controller) = controller else {
-        app::report_error("WebView2 를 초기화하지 못했습니다.");
+        app::report_error(t!("error.webview_init"));
         return;
     };
     // 만드는 사이에 창이 정리됐으면(모니터 변경 등) 버린다
@@ -315,25 +315,25 @@ fn update_state<T>(hwnd: HWND, f: impl FnOnce(State) -> (State, T)) -> Option<T>
 /// 사람이 읽을 오류 설명
 fn describe(error: COREWEBVIEW2_WEB_ERROR_STATUS, http: i32) -> String {
     if http >= 400 {
-        return format!("서버 오류 HTTP {http}");
+        return t!("web.http", status = http);
     }
     match error {
-        COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "주소를 찾을 수 없음 (네트워크·VPN 확인)".into(),
+        COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => t!("web.not_resolved").into(),
         COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE
         | COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT
-        | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => "서버에 연결할 수 없음 (네트워크·VPN 확인)".into(),
-        COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => "응답 시간 초과".into(),
+        | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => t!("web.unreachable").into(),
+        COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => t!("web.timeout").into(),
         COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET => {
-            "연결이 끊김".into()
+            t!("web.connection_lost").into()
         }
         COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
         | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
         | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
         | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS => "인증서 오류".into(),
-        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED => "인증 필요".into(),
-        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED => "프록시 인증 필요".into(),
-        _ => format!("페이지를 열지 못함 (WebErrorStatus {})", error.0),
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS => t!("web.certificate").into(),
+        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED => t!("web.auth").into(),
+        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED => t!("web.proxy_auth").into(),
+        _ => t!("web.other", code = error.0),
     }
 }
 
@@ -351,17 +351,17 @@ fn summarize(states: &[State], has_url: bool) -> String {
         State::Failed { .. } => 3,
     };
     let Some(worst) = states.iter().copied().max_by_key(rank) else {
-        return if has_url { "표시하는 모니터 없음" } else { "URL 을 설정해 주세요" }.into();
+        return if has_url { t!("status.no_monitor") } else { t!("status.no_url") }.into();
     };
     let n = states.len();
     let count = states.iter().filter(|x| rank(x) == rank(&worst)).count();
-    let of = if count < n { format!("모니터 {n}개 중 {count}개 ") } else { String::new() };
+    let of = if count < n { t!("status.of", n = n, count = count) } else { String::new() };
     match worst {
-        State::Ok if n > 1 => format!("표시 중 (모니터 {n}개)"),
-        State::Ok => "표시 중".into(),
-        State::Loading => format!("{of}불러오는 중"),
-        State::Login => format!("{of}로그인 필요\n트레이 메뉴 → 로그인 창 열기"),
-        State::Failed { error, http, .. } => format!("{of}연결 안 됨: {}\n30초마다 다시 시도", describe(error, http)),
+        State::Ok if n > 1 => t!("status.showing_n", n = n),
+        State::Ok => t!("status.showing").into(),
+        State::Loading => t!("status.loading", of = of),
+        State::Login => t!("status.login", of = of),
+        State::Failed { error, http, .. } => t!("status.failed", of = of, reason = describe(error, http)),
     }
 }
 
@@ -611,7 +611,8 @@ fn enter_interactive() {
     }
     app::set_escape_hotkey(true);
     if let Some(wv) = webview_of(hwnd) {
-        web::execute_script(&wv, BADGE_SHOW);
+        let text = t!("wall.interact_badge");
+        web::execute_script(&wv, &BADGE_SHOW.replace("__BADGE_TEXT__", &serde_json::Value::from(text).to_string()));
     }
 }
 

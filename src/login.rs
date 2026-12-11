@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use windows::core::{w, PCWSTR};
+use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, WHITE_BRUSH};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -15,7 +15,7 @@ const CLASS: PCWSTR = w!("DashWallLogin");
 const WM_APPLY: u32 = WM_APP + 20;
 const BAR_HEIGHT: f64 = 44.0;
 
-const TOOLBAR_HTML: &str = r##"<!doctype html><html><head><meta charset="utf-8"><style>
+const TOOLBAR_HTML: &str = r##"<!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;overflow:hidden;background:#f3f3f3;font:13px "Segoe UI","Malgun Gothic",sans-serif}
 .bar{display:flex;gap:6px;align-items:center;height:100%;padding:0 8px;box-sizing:border-box;border-bottom:1px solid #ddd}
 button{height:30px;padding:0 12px;border:1px solid #c8c8c8;border-radius:6px;background:#fff;font:inherit;cursor:pointer}
@@ -26,12 +26,15 @@ button:disabled{opacity:.5;cursor:default}
 select{height:30px;max-width:280px;padding:0 6px;border:1px solid #c8c8c8;border-radius:6px;font:inherit;background:#fff}
 input{flex:1;min-width:0;height:28px;padding:0 10px;border:1px solid #c8c8c8;border-radius:6px;font:inherit}
 </style></head><body><div class="bar">
-<button id="back" title="뒤로">&#8592;</button>
-<button id="reload">새로고침</button>
-<select id="sites" title="설정된 대시보드로 이동" style="display:none"></select>
+<button id="back" data-t-title="login.back">&#8592;</button>
+<button id="reload" data-t="login.refresh"></button>
+<select id="sites" data-t-title="login.sites" style="display:none"></select>
 <input id="addr" spellcheck="false" autocomplete="off">
-<button id="apply" class="primary">완료 — 배경화면에 적용</button>
+<button id="apply" class="primary" data-t="login.apply"></button>
 </div><script>
+const L = __L10N__, T = k => L[k] ?? k;
+for (const el of document.querySelectorAll('[data-t]')) el.textContent = T(el.dataset.t);
+for (const el of document.querySelectorAll('[data-t-title]')) el.title = T(el.dataset.tTitle);
 const post = o => chrome.webview.postMessage(JSON.stringify(o));
 back.onclick = () => post({cmd:'back'});
 reload.onclick = () => post({cmd:'reload'});
@@ -44,7 +47,7 @@ chrome.webview.addEventListener('message', e => {
   if (m.enable) apply.disabled = false;
   if (Array.isArray(m.sites) && m.sites.length > 1) {
     sites.innerHTML = '';
-    sites.add(new Option('대시보드 선택…', ''));
+    sites.add(new Option(T('login.choose_site'), ''));
     m.sites.forEach(u => sites.add(new Option(u, u)));
     sites.style.display = '';
   }
@@ -100,7 +103,7 @@ pub fn show() {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("DashWall — 로그인 후 [완료]를 누르세요"),
+            &HSTRING::from(t!("login.window_title")),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -151,7 +154,10 @@ fn on_bar(hwnd: HWND, controller: Option<ICoreWebView2Controller>) {
     unsafe {
         let _ = controller.SetIsVisible(true);
     }
-    web::navigate_to_string(&webview, TOOLBAR_HTML);
+    let html = TOOLBAR_HTML
+        .replace("__LANG__", crate::i18n::lang())
+        .replace("__L10N__", &web::json_for_script(&crate::i18n::page_strings("login.")));
+    web::navigate_to_string(&webview, &html);
     LOGIN.with(|l| {
         if let Some(l) = l.borrow_mut().as_mut() {
             l.bar = Some(View { controller, webview });
@@ -162,7 +168,7 @@ fn on_bar(hwnd: HWND, controller: Option<ICoreWebView2Controller>) {
 
 fn on_page(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: String) {
     let Some(controller) = controller else {
-        app::report_error("WebView2 를 초기화하지 못했습니다.");
+        app::report_error(t!("error.webview_init"));
         return;
     };
     if !alive(hwnd) {
@@ -258,7 +264,7 @@ fn apply(hwnd: HWND) {
         if !known && settings::same_host(&current, &s.url) {
             let answer = util::message_box(
                 Some(hwnd),
-                &format!("현재 페이지를 기본 배경화면 URL 로 저장할까요?\n\n{current}"),
+                &t!("login.save_as_default", url = current),
                 MB_YESNOCANCEL | MB_ICONQUESTION,
             );
             if answer == IDCANCEL {
@@ -291,7 +297,8 @@ fn finish(hwnd: HWND, page: &ICoreWebView2, save: Option<settings::Settings>) {
     let done = move || {
         if let Some(s) = save {
             if let Err(e) = settings::save(s) {
-                util::message_box(Some(hwnd), &format!("설정을 저장하지 못했습니다.\n{e}"), MB_ICONERROR);
+                let text = t!("error.save_settings", e = e);
+                util::message_box(Some(hwnd), &text, MB_ICONERROR);
             }
         }
         LOGIN.with(|l| {

@@ -258,9 +258,9 @@ fn check() -> Result<Outcome, String> {
     let expected = expected_sha256(&format!("{base}/{CHECKSUM}"))?;
     let exe = download(&format!("{base}/{ASSET}"))?;
     if sha256_hex(&exe)? != expected {
-        return Err("받은 파일이 Release 의 SHA-256 과 다릅니다. 설치하지 않았습니다.".into());
+        return Err(t!("update.err.checksum_mismatch").into());
     }
-    install(&exe, &latest).map_err(|e| format!("실행 파일을 바꾸지 못했습니다: {e}"))?;
+    install(&exe, &latest).map_err(|e| t!("update.err.replace", e = e))?;
     Ok(Outcome::Installed(latest))
 }
 
@@ -270,10 +270,10 @@ fn latest_version() -> Result<String, String> {
     let tag = location
         .filter(|_| (300..400).contains(&status))
         .and_then(|l| l.rsplit_once("/tag/").map(|(_, t)| t.to_string()))
-        .ok_or_else(|| format!("최신 버전을 확인하지 못했습니다 (HTTP {status})"))?;
+        .ok_or_else(|| t!("update.err.latest", status = status))?;
     let v = tag.trim().trim_start_matches(['v', 'V']).to_string();
     if parse(&v).is_empty() {
-        return Err(format!("알 수 없는 버전 태그: {tag}"));
+        return Err(t!("update.err.tag", tag = tag));
     }
     Ok(v)
 }
@@ -281,11 +281,11 @@ fn latest_version() -> Result<String, String> {
 fn download(url: &str) -> Result<Vec<u8>, String> {
     let (status, _, body) = request(url, true)?;
     if status != 200 {
-        return Err(format!("내려받지 못했습니다 (HTTP {status})"));
+        return Err(t!("update.err.download", status = status));
     }
     // 잘린 파일이나 오류 페이지로 exe 를 덮어쓰지 않도록
     if body.len() < 64 * 1024 || !body.starts_with(b"MZ") {
-        return Err("받은 파일이 올바른 실행 파일이 아닙니다.".into());
+        return Err(t!("update.err.not_exe").into());
     }
     Ok(body)
 }
@@ -293,9 +293,9 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
 fn expected_sha256(url: &str) -> Result<String, String> {
     let (status, _, body) = request(url, true)?;
     if status != 200 {
-        return Err(format!("체크섬 파일을 받지 못했습니다 (HTTP {status})"));
+        return Err(t!("update.err.checksum_download", status = status));
     }
-    parse_checksum(&String::from_utf8_lossy(&body)).ok_or_else(|| "체크섬 파일 형식이 올바르지 않습니다.".into())
+    parse_checksum(&String::from_utf8_lossy(&body)).ok_or_else(|| t!("update.err.checksum_format").into())
 }
 
 /// "<hex>  파일이름" 또는 "<hex>" 에서 소문자 16진수 64자리
@@ -308,7 +308,7 @@ fn sha256_hex(bytes: &[u8]) -> Result<String, String> {
     let mut digest = [0u8; 32];
     let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut digest) };
     if status.is_err() {
-        return Err(format!("SHA-256 을 계산하지 못했습니다 (0x{:08X})", status.0));
+        return Err(t!("update.err.sha256", code = format!("0x{:08X}", status.0)));
     }
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
@@ -391,12 +391,12 @@ impl Drop for Handle {
 /// GET 요청. (상태 코드, Location 헤더, 본문). follow_redirects 가 false 면 본문은 읽지 않는다.
 fn request(url: &str, follow_redirects: bool) -> Result<(u32, Option<String>, Vec<u8>), String> {
     // WinINet 오류(12xxx)는 시스템 메시지에 없으므로 코드로 알린다
-    let fail = |what: &str| format!("{what} 실패 (오류 {})", unsafe { GetLastError().0 });
+    let fail = |what: &str| t!("update.err.step", what = what, code = unsafe { GetLastError().0 });
     unsafe {
         let agent = HSTRING::from(format!("DashWall/{VERSION}"));
         let session = Handle(InternetOpenW(&agent, INTERNET_OPEN_TYPE_PRECONFIG.0, None, None, 0));
         if session.0.is_null() {
-            return Err(fail("인터넷 연결"));
+            return Err(fail(t!("update.err.step.internet")));
         }
         let timeout: u32 = 30_000;
         for option in [INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT] {
@@ -409,7 +409,7 @@ fn request(url: &str, follow_redirects: bool) -> Result<(u32, Option<String>, Ve
         }
         let req = Handle(InternetOpenUrlW(session.0, &HSTRING::from(url), None, flags, None));
         if req.0.is_null() {
-            return Err(fail("서버 연결"));
+            return Err(fail(t!("update.err.step.server")));
         }
 
         let mut status: u32 = 0;
@@ -421,7 +421,7 @@ fn request(url: &str, follow_redirects: bool) -> Result<(u32, Option<String>, Ve
             &mut len,
             None,
         )
-        .map_err(|e| format!("응답을 읽지 못했습니다 ({})", e.message()))?;
+        .map_err(|e| t!("update.err.read_response", e = e.message()))?;
 
         let mut buf = [0u16; 2048];
         let mut len = (buf.len() * 2) as u32;
@@ -435,13 +435,13 @@ fn request(url: &str, follow_redirects: bool) -> Result<(u32, Option<String>, Ve
             loop {
                 let mut read = 0u32;
                 InternetReadFile(req.0, chunk.as_mut_ptr() as *mut _, chunk.len() as u32, &mut read)
-                    .map_err(|e| format!("내려받는 중 오류 ({})", e.message()))?;
+                    .map_err(|e| t!("update.err.downloading", e = e.message()))?;
                 if read == 0 {
                     break;
                 }
                 body.extend_from_slice(&chunk[..read as usize]);
                 if body.len() > 64 * 1024 * 1024 {
-                    return Err("받은 파일이 너무 큽니다.".into());
+                    return Err(t!("update.err.too_large").into());
                 }
             }
             let mut expected: u32 = 0;
@@ -455,7 +455,7 @@ fn request(url: &str, follow_redirects: bool) -> Result<(u32, Option<String>, Ve
             )
             .is_ok();
             if has_length && expected as usize != body.len() {
-                return Err("내려받다가 연결이 끊겼습니다.".into());
+                return Err(t!("update.err.dropped").into());
             }
         }
         Ok((status, location, body))
