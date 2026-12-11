@@ -23,6 +23,7 @@ const TIMER_UPDATE: usize = 2;
 const TIMER_RECOVER: usize = 3;
 const TIMER_VISIBILITY: usize = 4;
 const TIMER_RESUMED: usize = 5;
+const TIMER_PROBATION: usize = 6;
 
 /// 배경화면이 가려졌는지 확인하는 주기
 const VISIBILITY_MS: u32 = 1000;
@@ -140,6 +141,7 @@ pub fn run() {
     unsafe {
         SetTimer(Some(hwnd), TIMER_UPDATE, UPDATE_FIRST_MS, None);
         SetTimer(Some(hwnd), TIMER_VISIBILITY, VISIBILITY_MS, None);
+        SetTimer(Some(hwnd), TIMER_PROBATION, updater::PROBATION.as_millis() as u32, None);
         // 화면 잠금(WM_WTSSESSION_CHANGE), 디스플레이 꺼짐(WM_POWERBROADCAST) 알림 받기
         let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         let _ =
@@ -403,6 +405,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_TIMER if wparam.0 == TIMER_VISIBILITY => {
             wall::update_visibility();
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == TIMER_PROBATION => {
+            let _ = KillTimer(Some(hwnd), TIMER_PROBATION);
+            updater::confirm();
             return LRESULT(0);
         }
         WM_TIMER if wparam.0 == TIMER_RESUMED => {

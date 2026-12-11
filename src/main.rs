@@ -23,7 +23,17 @@ fn main() {
     // 콘솔이 없으므로 패닉은 메시지 박스로 알린다.
     std::panic::set_hook(Box::new(|info| {
         log!("패닉: {info}");
-        util::message_box(None, &format!("예기치 못한 오류로 종료합니다.\n\n{info}"), MB_ICONERROR);
+        // 되돌린 이전 버전은 이 프로세스가 끝나길 10초까지만 기다리므로, 메시지를 닫은 뒤에 실행한다
+        let rollback = updater::can_rollback();
+        let text = if rollback {
+            format!("새 버전(v{})에서 오류가 나서 이전 버전으로 되돌려 다시 시작합니다.\n\n{info}", updater::VERSION)
+        } else {
+            format!("예기치 못한 오류로 종료합니다.\n\n{info}")
+        };
+        util::message_box(None, &text, MB_ICONERROR);
+        if rollback {
+            updater::rollback_on_panic();
+        }
     }));
 
     // 업데이트 후 다시 시작: 이전 프로세스(와 WebView2 프로세스)가 끝날 때까지 기다린다
@@ -59,7 +69,9 @@ fn main() {
         std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
         if restarted { " (업데이트 후 다시 시작)" } else { "" }
     );
-    updater::cleanup();
+    if let updater::Startup::RolledBack = updater::startup() {
+        return; // 되돌린 이전 버전이 (이 프로세스가 끝나길 기다렸다가) 이어서 뜬다
+    }
 
     app::run();
 
