@@ -25,6 +25,8 @@ pub struct Settings {
     pub browser_arguments: String,
     /// 조작 모드(Ctrl+Alt+D)에서 입력이 없으면 배경화면으로 돌아가는 시간(초)
     pub interactive_timeout_seconds: u32,
+    /// GitHub Release 에 새 버전이 나오면 받아서 설치
+    pub auto_update: bool,
     /// 모니터별 설정. 목록에 없는 모니터는 주 모니터이거나 AllMonitors 면 기본 URL 을 표시.
     pub monitors: Vec<MonitorSetting>,
 }
@@ -51,6 +53,7 @@ impl Default for Settings {
             persist_days: 30,
             browser_arguments: String::new(),
             interactive_timeout_seconds: 60,
+            auto_update: true,
             monitors: Vec::new(),
         }
     }

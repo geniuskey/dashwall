@@ -1,0 +1,258 @@
+//! 자동 업데이트: GitHub 최신 Release 의 DashWall.exe 를 받아 실행 파일을 바꿔 둔다.
+//!
+//! 실행 중인 exe 는 지울 수 없지만 이름은 바꿀 수 있다. 그래서 지금 exe 를 `DashWall.exe.old-…` 로
+//! 옮기고 받은 파일을 `DashWall.exe` 로 둔다. 바로 다시 시작하거나, 다음 실행(재부팅 등) 때 새 버전이 뜬다.
+//! 남은 .old 파일은 시작할 때 지운다.
+//!
+//! 네트워크는 WinINet 을 쓴다: Windows 의 프록시 설정(PAC 포함)과 사내 프록시 인증을 그대로 따른다.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use windows::core::HSTRING;
+use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, WPARAM};
+use windows::Win32::Networking::WinInet::*;
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const LATEST_URL: &str = "https://github.com/geniuskey/wallpaper/releases/latest";
+const DOWNLOAD_URL: &str = "https://github.com/geniuskey/wallpaper/releases/download";
+const ASSET: &str = "DashWall.exe";
+
+pub enum Outcome {
+    UpToDate,
+    /// 새 버전으로 exe 를 바꿔 두었다 (다시 시작하면 적용)
+    Installed(String),
+    Failed(String),
+}
+
+static BUSY: AtomicBool = AtomicBool::new(false);
+/// 이번 실행 중에 설치해 둔 버전 (다시 시작 대기)
+static INSTALLED: Mutex<Option<String>> = Mutex::new(None);
+static RESULT: Mutex<Option<Outcome>> = Mutex::new(None);
+
+pub fn installed_version() -> Option<String> {
+    INSTALLED.lock().ok()?.clone()
+}
+
+/// 백그라운드에서 확인·설치하고, 끝나면 `hwnd` 에 `msg(wparam, 0)` 을 보낸다. 결과는 `take_result` 로.
+/// 이미 확인 중이면 false.
+pub fn check_async(hwnd: HWND, msg: u32, wparam: usize) -> bool {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let hwnd = hwnd.0 as isize; // HWND 는 Send 가 아니다
+    std::thread::spawn(move || {
+        let outcome = check().unwrap_or_else(Outcome::Failed);
+        if let Outcome::Installed(v) = &outcome {
+            if let Ok(mut i) = INSTALLED.lock() {
+                *i = Some(v.clone());
+            }
+        }
+        if let Ok(mut r) = RESULT.lock() {
+            *r = Some(outcome);
+        }
+        BUSY.store(false, Ordering::SeqCst);
+        unsafe {
+            let _ = PostMessageW(Some(HWND(hwnd as *mut _)), msg, WPARAM(wparam), LPARAM(0));
+        }
+    });
+    true
+}
+
+pub fn take_result() -> Option<Outcome> {
+    RESULT.lock().ok()?.take()
+}
+
+fn check() -> Result<Outcome, String> {
+    let latest = latest_version()?;
+    let current = installed_version().unwrap_or_else(|| VERSION.to_string());
+    if !is_newer(&latest, &current) {
+        return Ok(Outcome::UpToDate);
+    }
+    let exe = download(&format!("{DOWNLOAD_URL}/v{latest}/{ASSET}"))?;
+    install(&exe).map_err(|e| format!("실행 파일을 바꾸지 못했습니다: {e}"))?;
+    Ok(Outcome::Installed(latest))
+}
+
+/// releases/latest 가 돌려주는 .../releases/tag/vX.Y.Z 주소에서 버전을 얻는다 (API 호출 횟수 제한을 피함)
+fn latest_version() -> Result<String, String> {
+    let (status, location, _) = request(LATEST_URL, false)?;
+    let tag = location
+        .filter(|_| (300..400).contains(&status))
+        .and_then(|l| l.rsplit_once("/tag/").map(|(_, t)| t.to_string()))
+        .ok_or_else(|| format!("최신 버전을 확인하지 못했습니다 (HTTP {status})"))?;
+    let v = tag.trim().trim_start_matches(['v', 'V']).to_string();
+    if parse(&v).is_empty() {
+        return Err(format!("알 수 없는 버전 태그: {tag}"));
+    }
+    Ok(v)
+}
+
+fn download(url: &str) -> Result<Vec<u8>, String> {
+    let (status, _, body) = request(url, true)?;
+    if status != 200 {
+        return Err(format!("내려받지 못했습니다 (HTTP {status})"));
+    }
+    // 잘린 파일이나 오류 페이지로 exe 를 덮어쓰지 않도록
+    if body.len() < 64 * 1024 || !body.starts_with(b"MZ") {
+        return Err("받은 파일이 올바른 실행 파일이 아닙니다.".into());
+    }
+    Ok(body)
+}
+
+fn install(bytes: &[u8]) -> std::io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let new = sibling(&exe, ".new");
+    std::fs::write(&new, bytes)?;
+    let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let old = sibling(&exe, &format!(".old-{millis}"));
+    if let Err(e) = std::fs::rename(&exe, &old) {
+        let _ = std::fs::remove_file(&new);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&new, &exe) {
+        let _ = std::fs::rename(&old, &exe);
+        let _ = std::fs::remove_file(&new);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// 이전 업데이트에서 남은 DashWall.exe.old-… / .new 파일 정리
+pub fn cleanup() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let (Some(dir), Some(name)) = (exe.parent(), exe.file_name().and_then(|n| n.to_str())) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let old_prefix = format!("{name}.old").to_ascii_lowercase();
+    let new_name = format!("{name}.new").to_ascii_lowercase();
+    for e in entries.flatten() {
+        let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if n.starts_with(&old_prefix) || n == new_name {
+            let _ = std::fs::remove_file(e.path()); // 다른 세션에서 실행 중이면 실패: 다음에 다시
+        }
+    }
+}
+
+fn sibling(exe: &Path, suffix: &str) -> PathBuf {
+    let mut s = exe.as_os_str().to_owned();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+fn parse(v: &str) -> Vec<u64> {
+    let core = v.split(['-', '+']).next().unwrap_or_default();
+    let parts: Option<Vec<u64>> = core.split('.').map(|p| p.parse().ok()).collect();
+    parts.unwrap_or_default()
+}
+
+fn is_newer(candidate: &str, current: &str) -> bool {
+    let (a, b) = (parse(candidate), parse(current));
+    !a.is_empty() && a > b
+}
+
+// ---------- WinINet ----------
+
+struct Handle(*mut core::ffi::c_void);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                let _ = InternetCloseHandle(self.0);
+            }
+        }
+    }
+}
+
+/// GET 요청. (상태 코드, Location 헤더, 본문). follow_redirects 가 false 면 본문은 읽지 않는다.
+fn request(url: &str, follow_redirects: bool) -> Result<(u32, Option<String>, Vec<u8>), String> {
+    // WinINet 오류(12xxx)는 시스템 메시지에 없으므로 코드로 알린다
+    let fail = |what: &str| format!("{what} 실패 (오류 {})", unsafe { GetLastError().0 });
+    unsafe {
+        let agent = HSTRING::from(format!("DashWall/{VERSION}"));
+        let session = Handle(InternetOpenW(&agent, INTERNET_OPEN_TYPE_PRECONFIG.0, None, None, 0));
+        if session.0.is_null() {
+            return Err(fail("인터넷 연결"));
+        }
+        let timeout: u32 = 30_000;
+        for option in [INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT] {
+            let _ = InternetSetOptionW(Some(session.0), option, Some(&timeout as *const u32 as *const _), 4);
+        }
+        let mut flags = INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI;
+        if !follow_redirects {
+            flags |= INTERNET_FLAG_NO_AUTO_REDIRECT;
+        }
+        let req = Handle(InternetOpenUrlW(session.0, &HSTRING::from(url), None, flags, None));
+        if req.0.is_null() {
+            return Err(fail("서버 연결"));
+        }
+
+        let mut status: u32 = 0;
+        let mut len = 4u32;
+        HttpQueryInfoW(
+            req.0,
+            HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER,
+            Some(&mut status as *mut u32 as *mut _),
+            &mut len,
+            None,
+        )
+        .map_err(|e| format!("응답을 읽지 못했습니다 ({})", e.message()))?;
+
+        let mut buf = [0u16; 2048];
+        let mut len = (buf.len() * 2) as u32;
+        let location = HttpQueryInfoW(req.0, HTTP_QUERY_LOCATION, Some(buf.as_mut_ptr() as *mut _), &mut len, None)
+            .ok()
+            .map(|_| String::from_utf16_lossy(&buf[..(len as usize / 2)]));
+
+        let mut body = Vec::new();
+        if follow_redirects {
+            let mut chunk = vec![0u8; 64 * 1024];
+            loop {
+                let mut read = 0u32;
+                InternetReadFile(req.0, chunk.as_mut_ptr() as *mut _, chunk.len() as u32, &mut read)
+                    .map_err(|e| format!("내려받는 중 오류 ({})", e.message()))?;
+                if read == 0 {
+                    break;
+                }
+                body.extend_from_slice(&chunk[..read as usize]);
+                if body.len() > 64 * 1024 * 1024 {
+                    return Err("받은 파일이 너무 큽니다.".into());
+                }
+            }
+            let mut expected: u32 = 0;
+            let mut len = 4u32;
+            let has_length = HttpQueryInfoW(
+                req.0,
+                HTTP_QUERY_CONTENT_LENGTH | HTTP_QUERY_FLAG_NUMBER,
+                Some(&mut expected as *mut u32 as *mut _),
+                &mut len,
+                None,
+            )
+            .is_ok();
+            if has_length && expected as usize != body.len() {
+                return Err("내려받다가 연결이 끊겼습니다.".into());
+            }
+        }
+        Ok((status, location, body))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert!(is_newer("0.0.6", "0.0.5"));
+        assert!(is_newer("0.1.0", "0.0.9"));
+        assert!(is_newer("0.0.10", "0.0.9"));
+        assert!(!is_newer("0.0.5", "0.0.5"));
+        assert!(!is_newer("0.0.4", "0.0.5"));
+        assert!(!is_newer("garbage", "0.0.5"));
+        assert!(is_newer("1.0.0-beta", "0.9.0"));
+    }
+}

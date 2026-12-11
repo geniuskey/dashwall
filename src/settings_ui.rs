@@ -46,6 +46,7 @@ button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
 <label class="check"><input type="checkbox" id="scroll"> 스크롤바 숨기기</label>
 <label class="check"><input type="checkbox" id="persist"> 로그인 유지 (재부팅 후에도 다시 로그인하지 않음)</label>
 <label class="check"><input type="checkbox" id="auto"> Windows 시작 시 자동 실행</label>
+<label class="check"><input type="checkbox" id="update"> 새 버전 자동 업데이트</label>
 <label class="row" for="args">추가 브라우저 인자</label>
 <input type="text" id="args" placeholder="예: --auth-server-allowlist=*.corp.example.com" spellcheck="false" autocomplete="off">
 <div class="hint">바꾸면 DashWall 을 다시 시작해야 적용됩니다.</div>
@@ -55,7 +56,7 @@ button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
 const S = __DATA__;
 url.value = S.Url; reload.value = S.ReloadMinutes; zoom.value = S.ZoomPercent; idle.value = S.InteractiveTimeoutSeconds;
 all.checked = S.AllMonitors; scroll.checked = S.HideScrollbars; persist.checked = S.PersistSessionCookies;
-auto.checked = S.Autostart; args.value = S.BrowserArguments;
+auto.checked = S.Autostart; update.checked = S.AutoUpdate; args.value = S.BrowserArguments;
 const known = Object.fromEntries((S.Monitors || []).map(m => [m.Id, m]));
 const rows = S.Detected.map(d => {
   const m = known[d.Id] || {Enabled: d.Primary || S.AllMonitors, Url: ''};
@@ -81,7 +82,7 @@ const post = o => chrome.webview.postMessage(JSON.stringify(o));
 save.onclick = () => post({cmd:'save', autostart: auto.checked, data: {...S, Monitors: monitorSettings(),
   Url: url.value, ReloadMinutes: Math.max(0, parseInt(reload.value) || 0), ZoomPercent: parseInt(zoom.value) || 100,
   InteractiveTimeoutSeconds: parseInt(idle.value) || 60,
-  AllMonitors: all.checked, HideScrollbars: scroll.checked, PersistSessionCookies: persist.checked,
+  AllMonitors: all.checked, AutoUpdate: update.checked, HideScrollbars: scroll.checked, PersistSessionCookies: persist.checked,
   BrowserArguments: args.value}});
 cancel.onclick = () => post({cmd:'cancel'});
 document.addEventListener('keydown', e => { if (e.key === 'Enter') save.click(); if (e.key === 'Escape') cancel.click(); });
@@ -122,7 +123,7 @@ pub fn show() {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             (720.0 * scale) as i32,
-            (780.0 * scale) as i32,
+            (810.0 * scale) as i32,
             None,
             None,
             Some(util::instance()),

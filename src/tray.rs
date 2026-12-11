@@ -1,12 +1,12 @@
-use windows::core::{w, PCWSTR};
+use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::util;
+use crate::{updater, util};
 
 pub const WM_TRAY: u32 = WM_APP + 1;
 
@@ -16,6 +16,7 @@ pub const ID_PAUSE: usize = 102;
 pub const ID_SETTINGS: usize = 103;
 pub const ID_EXIT: usize = 104;
 pub const ID_INTERACT: usize = 105;
+pub const ID_UPDATE: usize = 106;
 
 fn data(hwnd: HWND) -> NOTIFYICONDATAW {
     NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() }
@@ -38,10 +39,10 @@ pub fn remove(hwnd: HWND) {
     }
 }
 
-pub fn balloon(hwnd: HWND, title: &str, text: &str) {
+pub fn balloon(hwnd: HWND, title: &str, text: &str, warning: bool) {
     let mut d = data(hwnd);
     d.uFlags = NIF_INFO;
-    d.dwInfoFlags = NIIF_WARNING;
+    d.dwInfoFlags = if warning { NIIF_WARNING } else { NIIF_INFO };
     util::copy_wide(&mut d.szInfoTitle, title);
     util::copy_wide(&mut d.szInfo, text);
     unsafe {
@@ -49,8 +50,9 @@ pub fn balloon(hwnd: HWND, title: &str, text: &str) {
     }
 }
 
-/// 트레이 메뉴를 띄우고 선택한 항목 id 를 돌려준다 (취소 시 0)
-pub fn show_menu(hwnd: HWND, paused: bool) -> usize {
+/// 트레이 메뉴를 띄우고 선택한 항목 id 를 돌려준다 (취소 시 0).
+/// `update_ready`: 설치해 두고 다시 시작을 기다리는 버전
+pub fn show_menu(hwnd: HWND, paused: bool, update_ready: Option<&str>) -> usize {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return 0 };
         let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS, w!("설정..."));
@@ -59,6 +61,11 @@ pub fn show_menu(hwnd: HWND, paused: bool) -> usize {
         let _ = AppendMenuW(menu, MF_STRING | (if paused { MF_CHECKED } else { MF_UNCHECKED }), ID_PAUSE, w!("일시 정지"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, ID_LOGIN, w!("로그인 창 열기"));
+        let update = HSTRING::from(match update_ready {
+            Some(v) => format!("다시 시작하여 v{v} 적용"),
+            None => format!("업데이트 확인 (현재 v{})", updater::VERSION),
+        });
+        let _ = AppendMenuW(menu, MF_STRING, ID_UPDATE, PCWSTR(update.as_ptr()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, ID_EXIT, w!("종료"));
         // 더블클릭 동작(설정)을 굵게 표시

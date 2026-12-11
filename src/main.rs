@@ -6,12 +6,13 @@ mod login;
 mod settings;
 mod settings_ui;
 mod tray;
+mod updater;
 mod util;
 mod wall;
 mod web;
 
 use windows::core::w;
-use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
@@ -23,15 +24,45 @@ fn main() {
         util::message_box(None, &format!("예기치 못한 오류로 종료합니다.\n\n{info}"), MB_ICONERROR);
     }));
 
-    unsafe {
-        // 단일 인스턴스. 핸들은 프로세스가 끝날 때까지 유지.
-        let _mutex = CreateMutexW(None, true, w!("Local\\DashWall.SingleInstance"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            return;
+    // 업데이트 후 다시 시작: 이전 프로세스(와 WebView2 프로세스)가 끝날 때까지 기다린다
+    let restarted = std::env::args().any(|a| a == app::RESTART_ARG);
+    let mutex = unsafe {
+        let mut tries = 0;
+        loop {
+            // 단일 인스턴스. 핸들은 프로세스가 끝날 때까지 유지.
+            let mutex = CreateMutexW(None, true, w!("Local\\DashWall.SingleInstance"));
+            if GetLastError() != ERROR_ALREADY_EXISTS {
+                break mutex;
+            }
+            if let Ok(h) = mutex {
+                let _ = CloseHandle(h);
+            }
+            tries += 1;
+            if !restarted || tries > 50 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
         }
+    };
+    if restarted {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    }
+    unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
+    updater::cleanup();
 
     app::run();
+
+    if app::restart_requested() {
+        unsafe {
+            if let Ok(h) = mutex {
+                let _ = CloseHandle(h);
+            }
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).arg(app::RESTART_ARG).spawn();
+        }
+    }
 }

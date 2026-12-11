@@ -12,14 +12,32 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::NIN_BALLOONUSERCLICK;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::{desktop, login, settings, settings_ui, tray, util, wall, web};
+use crate::{desktop, login, settings, settings_ui, tray, updater, util, wall, web};
 
 const CLASS: PCWSTR = w!("DashWallMain");
 const WM_COMMAND_LATER: u32 = WM_APP + 2;
 const TIMER_REFRESH: usize = 1;
+const TIMER_UPDATE: usize = 2;
+
+/// 시작 후 첫 업데이트 확인까지, 그 뒤 확인 주기
+const UPDATE_FIRST_MS: u32 = 60 * 1000;
+const UPDATE_EVERY_MS: u32 = 6 * 60 * 60 * 1000;
+
+/// 업데이트 후 다시 시작한 프로세스에 붙이는 인자
+pub const RESTART_ARG: &str = "--restarted";
 
 const CMD_REBUILD: usize = 1;
 const CMD_SHOW_ERROR: usize = 3;
+const CMD_UPDATE_AUTO: usize = 4;
+const CMD_UPDATE_MANUAL: usize = 5;
+
+/// 트레이 알림을 클릭했을 때 할 일
+#[derive(Clone, Copy)]
+enum Balloon {
+    None,
+    Login,
+    Restart,
+}
 
 const HOTKEY_TOGGLE: i32 = 1; // Ctrl+Alt+D
 const HOTKEY_ESCAPE: i32 = 2; // 조작 모드 중에만 등록
@@ -31,6 +49,8 @@ thread_local! {
     static LAST_LOGIN_NOTICE: Cell<Option<Instant>> = const { Cell::new(None) };
     static ERROR_SHOWN: Cell<bool> = const { Cell::new(false) };
     static PENDING_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
+    static BALLOON: Cell<Balloon> = const { Cell::new(Balloon::None) };
+    static RESTART: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn run() {
@@ -81,7 +101,10 @@ pub fn run() {
         wall::rebuild();
     }
     if !hotkey_ok {
-        tray::balloon(hwnd, "DashWall", "Ctrl+Alt+D 를 다른 프로그램이 쓰고 있어 조작 모드 단축키를 등록하지 못했습니다. 트레이 메뉴를 이용하세요.");
+        balloon(Balloon::None, "Ctrl+Alt+D 를 다른 프로그램이 쓰고 있어 조작 모드 단축키를 등록하지 못했습니다. 트레이 메뉴를 이용하세요.", true);
+    }
+    unsafe {
+        SetTimer(Some(hwnd), TIMER_UPDATE, UPDATE_FIRST_MS, None);
     }
 
     let mut msg = MSG::default();
@@ -128,7 +151,45 @@ pub fn notify_login_required() {
         return;
     }
     LAST_LOGIN_NOTICE.with(|t| t.set(Some(Instant::now())));
-    tray::balloon(main_hwnd(), "DashWall", "대시보드 로그인이 필요합니다. 여기를 클릭해 로그인하세요.");
+    balloon(Balloon::Login, "대시보드 로그인이 필요합니다. 여기를 클릭해 로그인하세요.", true);
+}
+
+fn balloon(kind: Balloon, text: &str, warning: bool) {
+    BALLOON.with(|b| b.set(kind));
+    tray::balloon(main_hwnd(), "DashWall", text, warning);
+}
+
+pub fn restart_requested() -> bool {
+    RESTART.with(|r| r.get())
+}
+
+fn check_update(manual: bool) {
+    let cmd = if manual { CMD_UPDATE_MANUAL } else { CMD_UPDATE_AUTO };
+    if !updater::check_async(main_hwnd(), WM_COMMAND_LATER, cmd) && manual {
+        util::message_box(None, "업데이트를 확인하고 있습니다. 잠시 후 다시 시도해 주세요.", MB_ICONINFORMATION);
+    }
+}
+
+fn on_update_result(manual: bool) {
+    match updater::take_result() {
+        Some(updater::Outcome::Installed(v)) => balloon(
+            Balloon::Restart,
+            &format!("v{v} 업데이트를 받았습니다. 여기를 클릭하면 다시 시작해 적용합니다. (다음 실행 때 자동 적용)"),
+            false,
+        ),
+        Some(updater::Outcome::UpToDate) if manual => {
+            util::message_box(None, &format!("최신 버전입니다. (v{})", updater::VERSION), MB_ICONINFORMATION);
+        }
+        Some(updater::Outcome::Failed(e)) if manual => {
+            util::message_box(None, &format!("업데이트하지 못했습니다.\n\n{e}"), MB_ICONWARNING);
+        }
+        _ => {}
+    }
+}
+
+fn restart(hwnd: HWND) {
+    RESTART.with(|r| r.set(true));
+    quit(hwnd);
 }
 
 /// 오류는 한 번만, WebView2 이벤트 밖에서 메시지 박스로 알린다.
@@ -163,7 +224,8 @@ fn schedule_refresh(ms: u32) {
 }
 
 fn on_menu(hwnd: HWND) {
-    match tray::show_menu(hwnd, is_paused()) {
+    let ready = updater::installed_version();
+    match tray::show_menu(hwnd, is_paused(), ready.as_deref()) {
         tray::ID_LOGIN => login::show(),
         tray::ID_INTERACT => wall::toggle_interactive(),
         tray::ID_REFRESH => wall::go_home_all(),
@@ -172,6 +234,8 @@ fn on_menu(hwnd: HWND) {
             wall::rebuild();
         }
         tray::ID_SETTINGS => settings_ui::show(),
+        tray::ID_UPDATE if ready.is_some() => restart(hwnd),
+        tray::ID_UPDATE => check_update(true),
         tray::ID_EXIT => quit(hwnd),
         _ => {}
     }
@@ -192,8 +256,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         tray::WM_TRAY => {
             match (lparam.0 as u32) & 0xFFFF {
                 WM_LBUTTONDBLCLK => settings_ui::show(),
-                // "로그인이 필요합니다" 알림을 클릭한 경우
-                NIN_BALLOONUSERCLICK => login::show(),
+                NIN_BALLOONUSERCLICK => match BALLOON.with(|b| b.replace(Balloon::None)) {
+                    Balloon::Login => login::show(),
+                    Balloon::Restart => restart(hwnd),
+                    Balloon::None => {}
+                },
                 WM_RBUTTONUP | WM_CONTEXTMENU => on_menu(hwnd),
                 _ => {}
             }
@@ -215,6 +282,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                         util::message_box(None, &e, MB_ICONERROR);
                     }
                 }
+                CMD_UPDATE_AUTO => on_update_result(false),
+                CMD_UPDATE_MANUAL => on_update_result(true),
                 _ => {}
             }
             return LRESULT(0);
@@ -224,6 +293,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_TIMER if wparam.0 == TIMER_REFRESH => {
             let _ = KillTimer(Some(hwnd), TIMER_REFRESH);
             wall::refresh();
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == TIMER_UPDATE => {
+            // 첫 확인 뒤로는 주기적으로 (같은 id 로 다시 설정하면 주기만 바뀐다)
+            SetTimer(Some(hwnd), TIMER_UPDATE, UPDATE_EVERY_MS, None);
+            if settings::get().auto_update && updater::installed_version().is_none() {
+                check_update(false);
+            }
             return LRESULT(0);
         }
         _ => {}

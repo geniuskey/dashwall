@@ -35,6 +35,16 @@ URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕
 
 세션이 만료돼 SSO 페이지로 넘어가면 트레이 알림이 뜨고, 알림을 클릭하면 로그인 창이 열린다.
 
+### 자동 업데이트
+
+시작 1분 뒤와 그 뒤 6시간마다 GitHub 의 최신 Release 를 확인한다. 새 버전이 있으면 `DashWall.exe` 를 받아 실행 파일을 바꿔 두고 트레이 알림을 띄운다.
+알림을 클릭하면(또는 트레이 메뉴 `다시 시작하여 vX 적용`) 바로 다시 시작하고, 그냥 두면 다음 실행 때(재부팅 등) 새 버전이 뜬다.
+트레이 메뉴 `업데이트 확인`으로 직접 확인할 수 있고, 설정의 `새 버전 자동 업데이트`로 끌 수 있다.
+
+- 네트워크는 WinINet 을 써서 Windows 프록시 설정(PAC, 사내 프록시 인증 포함)을 따른다.
+- 실행 파일이 있는 폴더에 쓰기 권한이 있어야 한다 (`Program Files` 아래에 두면 업데이트하지 못한다).
+- 교체 전 실행 파일은 `DashWall.exe.old-…` 로 남았다가 다음 실행 때 지워진다.
+
 ## 설정 (`%LOCALAPPDATA%\DashWall\settings.json`)
 
 | 항목 | 기본값 | 설명 |
@@ -46,6 +56,7 @@ URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕
 | AllMonitors | false | 설정에 없는 (새로 연결된) 모니터에도 기본 URL 표시. 꺼져 있으면 주 모니터만 |
 | HideScrollbars | true | 스크롤바 숨김 |
 | PersistSessionCookies | true | 로그인 완료 시 세션 쿠키에 만료일(PersistDays)을 붙여 재부팅 후에도 유지 |
+| AutoUpdate | true | 새 버전 자동 업데이트 |
 | InteractiveTimeoutSeconds | 60 | 조작 모드에서 입력이 없으면 배경화면으로 돌아가는 시간(초) |
 | BrowserArguments | | WebView2 추가 인자. 사내 Windows 통합 인증(NTLM/Kerberos)이 자동으로 안 되면 `--auth-server-allowlist=*.corp.example.com` |
 
@@ -66,6 +77,9 @@ GitHub 에 push 하면 `.github/workflows/build.yml` 이 exe 를 빌드해 Artif
 ```
 git tag -a v0.0.3 -m "..." && git push origin v0.0.3
 ```
+
+태그는 `Cargo.toml` 의 `version` 과 같아야 한다 (다르면 CI 가 실패한다). 자동 업데이트가 이 둘을 비교하기 때문이다.
+자동 업데이트는 인증 없이 Release 를 받으므로 저장소가 public 이어야 한다.
 
 실행에는 WebView2 런타임이 필요하다 (Windows 10 최신 업데이트 / Windows 11 에는 기본 포함).
 
