@@ -92,7 +92,6 @@ url.focus();
 struct SettingsWindow {
     hwnd: HWND,
     controller: Option<ICoreWebView2Controller>,
-    previous_url: String,
     saved: bool,
 }
 
@@ -132,7 +131,7 @@ pub fn show() {
     };
     let Ok(hwnd) = hwnd else { return };
     WINDOW.with(|w| {
-        *w.borrow_mut() = Some(SettingsWindow { hwnd, controller: None, previous_url: settings::get().url, saved: false })
+        *w.borrow_mut() = Some(SettingsWindow { hwnd, controller: None, saved: false })
     });
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
@@ -258,7 +257,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 if let Some(c) = &window.controller {
                     web::close(c);
                 }
-                app::after_settings(window.saved, &window.previous_url);
+                app::after_settings(window.saved);
             }
         }
         _ => {}

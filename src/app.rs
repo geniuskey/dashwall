@@ -19,7 +19,6 @@ const WM_COMMAND_LATER: u32 = WM_APP + 2;
 const TIMER_REFRESH: usize = 1;
 
 const CMD_REBUILD: usize = 1;
-const CMD_LOGIN: usize = 2;
 const CMD_SHOW_ERROR: usize = 3;
 
 const HOTKEY_TOGGLE: i32 = 1; // Ctrl+Alt+D
@@ -146,16 +145,15 @@ pub fn after_login() {
     later(CMD_REBUILD);
 }
 
-pub fn after_settings(saved: bool, previous_url: &str) {
+/// 저장하면 바로 배경화면에 적용. 로그인 창은 띄우지 않는다:
+/// SSO 로 자동 로그인되는 경우가 많고, 로그인이 필요하면 트레이 알림으로 안내한다.
+pub fn after_settings(saved: bool) {
     if !saved {
         return;
     }
     ERROR_SHOWN.with(|e| e.set(false));
+    LAST_LOGIN_NOTICE.with(|t| t.set(None)); // 새 URL 이 로그인 필요하면 바로 알리도록
     later(CMD_REBUILD);
-    // 처음 설정했거나 URL 이 바뀌었으면 바로 로그인 창을 띄운다
-    if settings::get().url != previous_url {
-        later(CMD_LOGIN);
-    }
 }
 
 fn schedule_refresh(ms: u32) {
@@ -193,7 +191,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     match msg {
         tray::WM_TRAY => {
             match (lparam.0 as u32) & 0xFFFF {
-                WM_LBUTTONDBLCLK | NIN_BALLOONUSERCLICK => login::show(),
+                WM_LBUTTONDBLCLK => settings_ui::show(),
+                // "로그인이 필요합니다" 알림을 클릭한 경우
+                NIN_BALLOONUSERCLICK => login::show(),
                 WM_RBUTTONUP | WM_CONTEXTMENU => on_menu(hwnd),
                 _ => {}
             }
@@ -210,7 +210,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_COMMAND_LATER => {
             match wparam.0 {
                 CMD_REBUILD => wall::rebuild(),
-                CMD_LOGIN => login::show(),
                 CMD_SHOW_ERROR => {
                     if let Some(e) = PENDING_ERROR.with(|p| p.borrow_mut().take()) {
                         util::message_box(None, &e, MB_ICONERROR);
