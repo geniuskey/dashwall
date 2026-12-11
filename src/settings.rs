@@ -95,6 +95,8 @@ impl Settings {
 
 thread_local! {
     static CURRENT: RefCell<Settings> = RefCell::new(load());
+    /// 시작할 때 settings.json 을 읽지 못한 이유 (사용자에게 한 번 알린다)
+    static LOAD_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 pub fn dir() -> PathBuf {
@@ -106,21 +108,50 @@ fn file() -> PathBuf {
 }
 
 fn load() -> Settings {
-    std::fs::read_to_string(file())
-        .ok()
-        .and_then(|s| serde_json::from_str::<Settings>(s.trim_start_matches('\u{feff}')).ok())
-        .unwrap_or_default()
-        .sanitize()
+    let parsed = std::fs::read_to_string(file())
+        .map_err(|e| (e.kind() == std::io::ErrorKind::NotFound, e.to_string()))
+        .and_then(|text| parse(&text).map_err(|e| (false, e.to_string())));
+    match parsed {
+        Ok(s) => s,
+        Err((true, _)) => Settings::default(), // 처음 실행
+        Err((false, e)) => {
+            // 기본값으로 시작하면 다음 저장 때 원래 설정을 덮어쓰므로 먼저 따로 남겨 둔다
+            let backup = dir().join("settings.json.bak");
+            let kept = std::fs::copy(file(), &backup).is_ok();
+            LOAD_ERROR.with(|l| {
+                *l.borrow_mut() = Some(if kept {
+                    "설정 파일이 손상되어 기본값으로 시작합니다. 원래 파일은 settings.json.bak 에 있습니다.".into()
+                } else {
+                    format!("설정 파일을 읽지 못해 기본값으로 시작합니다. ({e})")
+                })
+            });
+            Settings::default()
+        }
+    }
+    .sanitize()
+}
+
+fn parse(text: &str) -> serde_json::Result<Settings> {
+    serde_json::from_str::<Settings>(text.trim_start_matches('\u{feff}'))
+}
+
+/// 시작할 때 설정을 읽지 못했으면 그 안내문 (한 번만)
+pub fn take_load_error() -> Option<String> {
+    CURRENT.with(|_| ()); // 아직 안 읽었으면 지금 읽는다
+    LOAD_ERROR.with(|l| l.borrow_mut().take())
 }
 
 pub fn get() -> Settings {
     CURRENT.with(|c| c.borrow().clone())
 }
 
+/// 임시 파일에 쓰고 바꿔치기한다: 쓰는 도중 전원이 꺼져도 settings.json 이 반쯤 쓰인 채로 남지 않도록
 pub fn save(s: Settings) -> std::io::Result<()> {
     let s = s.sanitize();
     std::fs::create_dir_all(dir())?;
-    std::fs::write(file(), serde_json::to_string_pretty(&s).unwrap_or_default())?;
+    let tmp = dir().join("settings.json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&s).unwrap_or_default())?;
+    std::fs::rename(&tmp, file())?;
     CURRENT.with(|c| *c.borrow_mut() = s);
     Ok(())
 }

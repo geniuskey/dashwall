@@ -113,6 +113,9 @@ pub fn run() {
     } else {
         wall::rebuild();
     }
+    if let Some(e) = settings::take_load_error() {
+        balloon(Balloon::None, &e, true);
+    }
     if !hotkey_ok {
         balloon(Balloon::None, "Ctrl+Alt+D 를 다른 프로그램이 쓰고 있어 조작 모드 단축키를 등록하지 못했습니다. 트레이 메뉴를 이용하세요.", true);
     }
