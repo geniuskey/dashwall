@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0E1A2B}
+img{position:fixed;inset:0;width:100vw;height:100vh;object-fit:fill}
+p{position:fixed;inset:0;margin:0;display:grid;place-items:center;color:#8A97A8;
+  font:15px "Segoe UI","Malgun Gothic",sans-serif}
+</style></head><body>
+<script>
+// 페이지를 열지 못했을 때 대시보드 대신 보이는 화면: 마지막으로 정상이던 화면(캡처)을 그대로 깔아 둔다.
+// 주소의 # 뒤에 {img: 캡처 파일 이름 | null, msg: 캡처가 없을 때 가운데 띄울 문구} 가 온다.
+// 갱신 시각과 이유는 배경화면 쪽에서 다른 페이지와 같은 방식으로 오른쪽 아래에 붙인다.
+let o = {};
+try { o = JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch {}
+if (o.img) {
+  const i = document.createElement('img');
+  i.src = o.img;
+  document.body.appendChild(i);
+} else {
+  const p = document.createElement('p');
+  p.textContent = o.msg || '';
+  document.body.appendChild(p);
+}
+</script></body></html>

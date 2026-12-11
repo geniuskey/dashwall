@@ -7,6 +7,7 @@ mod desktop;
 mod install;
 mod log;
 mod login;
+mod net;
 mod settings;
 mod settings_ui;
 mod tray;

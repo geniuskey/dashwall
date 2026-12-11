@@ -134,6 +134,30 @@ pub fn lock_down(webview: &ICoreWebView2) {
     }
 }
 
+/// 페이지를 열지 못했을 때 Edge 오류 화면("이 페이지에 연결할 수 없음")을 그리지 않는다 (빈 화면이 된다)
+pub fn disable_error_page(webview: &ICoreWebView2) {
+    unsafe {
+        if let Ok(s) = webview.Settings() {
+            let _ = s.SetIsBuiltInErrorPageEnabled(false);
+        }
+    }
+}
+
+/// `https://<host>/...` 를 이 폴더의 파일로 보여 준다. 다른 사이트의 페이지는 이 파일을 가져다 쓸 수 없다.
+pub fn map_folder(webview: &ICoreWebView2, host: &str, folder: &std::path::Path) -> bool {
+    let Ok(wv3) = webview.cast::<ICoreWebView2_3>() else { return false };
+    let host = HSTRING::from(host);
+    let folder = HSTRING::from(folder.to_string_lossy().as_ref());
+    unsafe {
+        wv3.SetVirtualHostNameToFolderMapping(
+            PCWSTR(host.as_ptr()),
+            PCWSTR(folder.as_ptr()),
+            COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY,
+        )
+    }
+    .is_ok()
+}
+
 pub fn navigate(webview: &ICoreWebView2, url: &str) {
     let url = HSTRING::from(url);
     unsafe {

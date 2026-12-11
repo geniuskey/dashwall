@@ -32,6 +32,8 @@ pub struct Settings {
     pub auto_update: bool,
     /// 배경화면이 가려져 있으면(전체 화면·최대화 창, 화면 잠금, 디스플레이 꺼짐) 대시보드를 멈춘다
     pub pause_when_hidden: bool,
+    /// 배경화면 오른쪽 아래에 마지막으로 불러온 시각을 작게 표시. 꺼도 페이지를 못 열고 있을 때는 표시한다.
+    pub show_updated_time: bool,
     /// 화면 언어 (en, ko ...). 비어 있으면 Windows 표시 언어를 따른다.
     pub language: String,
     /// 모니터별 설정. 목록에 없는 모니터는 주 모니터이거나 AllMonitors 면 기본 URL 을 표시.
@@ -62,6 +64,7 @@ impl Default for Settings {
             interactive_timeout_seconds: 60,
             auto_update: true,
             pause_when_hidden: true,
+            show_updated_time: true,
             language: String::new(),
             monitors: Vec::new(),
         }
@@ -324,7 +327,7 @@ mod tests {
         assert_eq!(s.url, "https://a.b");
         assert_eq!(s.zoom_percent, 400);
         assert_eq!(s.reload_minutes, 1440);
-        assert!(s.hide_scrollbars && s.auto_update && s.pause_when_hidden);
+        assert!(s.hide_scrollbars && s.auto_update && s.pause_when_hidden && s.show_updated_time);
         assert_eq!(s.interactive_timeout_seconds, 60);
         assert!(parse("{\"Url\":").is_err());
         assert!(parse("").is_err());

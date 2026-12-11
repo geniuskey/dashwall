@@ -24,6 +24,8 @@ use windows::Win32::Networking::WinInet::*;
 use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+use crate::net::Handle;
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const LATEST_URL: &str = "https://github.com/geniuskey/dashwall/releases/latest";
@@ -375,18 +377,6 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 }
 
 // ---------- WinINet ----------
-
-struct Handle(*mut core::ffi::c_void);
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                let _ = InternetCloseHandle(self.0);
-            }
-        }
-    }
-}
 
 /// GET 요청. (상태 코드, Location 헤더, 본문). follow_redirects 가 false 면 본문은 읽지 않는다.
 fn request(url: &str, follow_redirects: bool) -> Result<(u32, Option<String>, Vec<u8>), String> {

@@ -116,6 +116,8 @@ footer button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
           <input type="checkbox" class="sw" id="pause"></label>
         <label class="row"><div class="txt"><div class="t" data-t="settings.scroll"></div></div>
           <input type="checkbox" class="sw" id="scroll"></label>
+        <label class="row"><div class="txt"><div class="t" data-t="settings.stamp"></div><div class="d" data-t="settings.stamp.desc"></div></div>
+          <input type="checkbox" class="sw" id="stamp"></label>
         <div class="row"><div class="txt"><div class="t" data-t="settings.idle"></div><div class="d" data-t-html="settings.idle.desc"></div></div>
           <div class="num"><input type="number" id="idle" min="10" max="3600"><span data-t="settings.unit.sec"></span></div></div>
       </div>
@@ -165,7 +167,7 @@ for (const l of S.Languages || []) lang.add(new Option(l.Name, l.Code));
 lang.value = S.Language || '';
 $('ver').textContent = S.Version ? 'v' + S.Version : '';
 url.value = S.Url; reload.value = S.ReloadMinutes; zoom.value = S.ZoomPercent; idle.value = S.InteractiveTimeoutSeconds;
-all.checked = S.AllMonitors; scroll.checked = S.HideScrollbars; pause.checked = S.PauseWhenHidden; persist.checked = S.PersistSessionCookies;
+all.checked = S.AllMonitors; scroll.checked = S.HideScrollbars; pause.checked = S.PauseWhenHidden; stamp.checked = S.ShowUpdatedTime; persist.checked = S.PersistSessionCookies;
 auto.checked = S.Autostart; update.checked = S.AutoUpdate; args.value = S.BrowserArguments;
 
 // 모니터: Windows 디스플레이 설정처럼 배치도를 그리고, 고른 모니터 하나를 아래에서 편집한다
@@ -232,7 +234,7 @@ save.onclick = () => post({cmd: 'save', autostart: auto.checked, data: {...S,
     ...mons.map(m => ({Id: m.d.Id, Enabled: m.on, Url: m.url.trim()})),
   ],
   Url: url.value, ReloadMinutes: int(reload, 0), ZoomPercent: int(zoom, 100), InteractiveTimeoutSeconds: int(idle, 60),
-  AllMonitors: all.checked, AutoUpdate: update.checked, HideScrollbars: scroll.checked, PauseWhenHidden: pause.checked,
+  AllMonitors: all.checked, AutoUpdate: update.checked, HideScrollbars: scroll.checked, PauseWhenHidden: pause.checked, ShowUpdatedTime: stamp.checked,
   PersistSessionCookies: persist.checked, BrowserArguments: args.value, Language: lang.value}});
 cancel.onclick = () => post({cmd: 'cancel'});
 document.addEventListener('keydown', e => {

@@ -1,8 +1,9 @@
 //! 모니터 하나를 덮는 배경화면 창. WorkerW 의 자식으로 만들고 입력은 받지 않는다.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::core::Interface;
@@ -16,7 +17,7 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::{app, desktop, log, settings, util, web};
+use crate::{app, desktop, i18n, log, net, settings, util, web};
 
 const CLASS: PCWSTR = w!("DashWallWallpaper");
 const TIMER_RELOAD: usize = 1;
@@ -49,8 +50,49 @@ const HIDE_SCROLLBARS: &str = r#"(() => {
   (document.head || document.documentElement).appendChild(s);
 })();"#;
 
+/// 오른쪽 아래의 갱신 시각 표시. 인자: {text, at, warn, right, bottom, lang} — text 가 null 이면 지운다.
+/// 페이지 스타일과 섞이지 않도록 shadow DOM 안에 그린다.
+const STAMP: &str = r#"((o) => {
+  let h = document.getElementById('__dashwall_stamp');
+  if (!o.text) { if (h) h.remove(); return; }
+  if (!h) {
+    h = document.createElement('div');
+    h.id = '__dashwall_stamp';
+    h.attachShadow({mode: 'open'});
+    document.documentElement.appendChild(h);
+  }
+  const d = new Date(o.at), now = new Date();
+  const time = d.toLocaleTimeString(o.lang, {hour: 'numeric', minute: '2-digit'});
+  const when = d.toDateString() === now.toDateString() ? time
+    : d.toLocaleDateString(o.lang, {month: 'short', day: 'numeric'}) + ' ' + time;
+  h.style.cssText = `all:initial;position:fixed;right:${o.right}px;bottom:${o.bottom}px;z-index:2147483647;pointer-events:none`;
+  h.shadowRoot.innerHTML = '<style>div{font:600 12px/1 "Segoe UI","Malgun Gothic",sans-serif;padding:6px 10px;'
+    + 'border-radius:12px;color:rgba(255,255,255,.9);background:rgba(14,26,43,.55);white-space:nowrap}'
+    + 'div.warn{font-size:13px;padding:8px 14px;border-radius:16px;color:#fff;background:rgba(176,58,46,.94);'
+    + 'box-shadow:0 4px 16px rgba(0,0,0,.35)}</style><div></div>';
+  const b = h.shadowRoot.lastChild;
+  b.className = o.warn ? 'warn' : '';
+  b.textContent = (o.warn ? '⚠ ' : '') + o.text.replace('{time}', when);
+})(__ARG__);"#;
+
+/// 페이지를 열지 못할 때 대시보드 대신 띄우는 화면 (마지막 정상 화면 캡처를 깔아 둔다).
+/// OFFLINE_HOST 를 %LOCALAPPDATA%\DashWall\offline 폴더에 연결해 그 안의 이 파일과 캡처를 보여 준다.
+const OFFLINE_PAGE: &str = include_str!("offline.html");
+const OFFLINE_HOST: &str = "offline.dashwall.example";
+
 /// 페이지를 몇 분째 열지 못하면 트레이 알림으로 알린다 (부팅 직후 VPN 이 붙기 전 등 잠깐은 조용히 재시도)
 const FAIL_NOTICE_AFTER: Duration = Duration::from_secs(3 * 60);
+/// 서버에 닿지 않을 때 다시 확인하는 간격. 확인은 화면을 바꾸지 않으므로 자주 해도 된다.
+const PROBE_RETRY: Duration = Duration::from_secs(30);
+/// 서버에는 닿는데 페이지를 열지 못할 때(HTTP 오류 등) 다시 열어 보는 간격: 30초부터 두 배씩, 최대 5분.
+/// 열어 볼 때마다 화면이 잠깐 바뀌므로 점점 드물게.
+const RETRY_FIRST: Duration = Duration::from_secs(30);
+const RETRY_MAX: Duration = Duration::from_secs(5 * 60);
+/// 연결 확인이 이만큼 연달아 '안 닿음'이면 한 번은 확인 없이 직접 열어 본다
+/// (WebView2 에만 따로 준 프록시 인자 등으로 확인이 잘못 판단해도 영영 멈춰 있지 않도록)
+const PROBE_BYPASS_EVERY: u32 = 10;
+/// 정상 화면 캡처를 디스크에 남기는 최소 간격 (다시 시작한 뒤 바로 연결이 안 될 때 보여 줄 것)
+const SAVE_SHOT_EVERY: Duration = Duration::from_secs(10 * 60);
 /// 세션 쿠키를 영구 쿠키로 바꾸는 최소 간격
 const PERSIST_EVERY: Duration = Duration::from_secs(10 * 60);
 /// 보이는 동안 이만큼마다 화면을 캡처해 둔다. 설정 창은 이것부터 바로 보여 준다
@@ -96,6 +138,24 @@ struct Wall {
     /// 마지막으로 캡처한 화면 (JPEG)과 마지막으로 캡처를 시작한 때
     shot: Option<Rc<Vec<u8>>>,
     shot_at: Option<Instant>,
+    /// Windows 디스플레이 이름 (\\.\DISPLAY1). 정상 화면 캡처 파일 이름에 쓴다.
+    id: String,
+    /// 마지막으로 대시보드를 제대로 불러온 때 (갱신 시각 표시)
+    loaded_at: Option<SystemTime>,
+    /// 마지막으로 제대로 불러온 대시보드 주소 (조작 모드에서 바꾼 경로·필터 포함). 연결이 돌아오면 여기로.
+    resume: Option<String>,
+    /// 대시보드가 정상일 때 캡처한 마지막 화면과 그 시각. 페이지를 열지 못하면 이것을 보여 준다.
+    good: Option<(Rc<Vec<u8>>, SystemTime)>,
+    /// 디스크에 남긴 정상 화면의 캡처 시각 (이 모니터의 지금 URL 것만), 마지막으로 남긴 때
+    saved: Option<SystemTime>,
+    saved_at: Option<Instant>,
+    /// 연결 확인 중
+    probing: bool,
+    /// 마지막 화면(오프라인 화면)으로 이동하는 중. 그 이동의 완료는 대시보드 상태를 바꾸지 않는다.
+    offline_nav: bool,
+    /// 연달아 서버에 닿지 않은 횟수 / 페이지를 열지 못한 횟수
+    unreachable: u32,
+    nav_failures: u32,
 }
 
 thread_local! {
@@ -155,6 +215,7 @@ pub fn rebuild() {
 fn build() {
     leave_interactive_state();
     destroy_all();
+    prepare_offline_dir();
 
     let s = settings::get();
     if app::is_paused() || s.url.is_empty() {
@@ -181,7 +242,7 @@ fn build() {
             url.as_deref().unwrap_or("표시 안 함")
         );
         if let Some(url) = url {
-            create(host, m.rect, url, &s);
+            create(host, m, url, &s);
         }
     }
     if WALLS.with(|w| w.borrow().is_empty()) {
@@ -189,7 +250,8 @@ fn build() {
     }
 }
 
-fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
+fn create(host: HWND, m: &desktop::Monitor, url: String, s: &settings::Settings) {
+    let rect = m.rect;
     let (x, y) = desktop::to_client(host, rect.left, rect.top);
     let hwnd = unsafe {
         CreateWindowExW(
@@ -228,6 +290,16 @@ fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
             state: State::Loading,
             shot: None,
             shot_at: None,
+            id: m.id.clone(),
+            loaded_at: None,
+            resume: None,
+            good: None,
+            saved: read_saved(&m.id, &url),
+            saved_at: None,
+            probing: false,
+            offline_nav: false,
+            unreachable: 0,
+            nav_failures: 0,
         })
     });
 
@@ -260,6 +332,8 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: S
         let _ = controller.SetIsVisible(true);
     }
     web::lock_down(&webview);
+    web::disable_error_page(&webview);
+    web::map_folder(&webview, OFFLINE_HOST, &offline_dir());
     // 새 창은 열지 않는다. 조작 모드에서 누른 링크(target=_blank)는 같은 화면에서 연다.
     let wv_for_popup = webview.clone();
     web::on_new_window(&webview, move |uri| {
@@ -317,31 +391,65 @@ fn show(hwnd: HWND) {
 }
 
 fn on_navigation_completed(hwnd: HWND, ok: bool, error: COREWEBVIEW2_WEB_ERROR_STATUS, http: i32) {
+    // 페이지를 열지 못해 띄운 마지막 화면: 상태는 그대로 두고 갱신 시각과 이유만 붙인다.
+    // (실패한 이동은 주소가 그대로 남을 수 있어서 주소가 아니라 표시로 구분한다)
+    let offline_nav = WALLS.with(|w| {
+        let mut w = w.borrow_mut();
+        w.iter_mut().find(|x| x.hwnd == hwnd).is_some_and(|x| std::mem::take(&mut x.offline_nav))
+    });
+    if offline_nav {
+        show(hwnd);
+        if ok {
+            update_stamp(hwnd);
+        }
+        return;
+    }
+    unsafe {
+        let _ = KillTimer(Some(hwnd), TIMER_LOGIN_CHECK);
+    }
     if !ok {
         // 다른 주소로 이동하느라 취소된 것은 실패가 아니다
         if error == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
             return;
         }
-        // 오류 페이지라도 보여 준다 (아무것도 안 바뀌면 프로그램이 안 도는 줄 안다)
-        show(hwnd);
+        let out = WALLS.with(|w| {
+            let mut w = w.borrow_mut();
+            let x = w.iter_mut().find(|x| x.hwnd == hwnd)?;
+            let (state, notify) = failed(x.state, error, http, Instant::now());
+            x.state = state;
+            x.nav_failures += 1;
+            Some((notify, retry_delay(x.nav_failures)))
+        });
+        let Some((notify, delay)) = out else { return };
         // 부팅 직후 네트워크/VPN 이 아직 안 붙은 경우 등: 잠시 후 재시도
-        log!("페이지를 열지 못함 ({}), 30초 뒤 재시도", describe(error, http));
+        log!("페이지를 열지 못함 ({}), {}초 뒤 재시도", describe(error, http), delay.as_secs());
         unsafe {
-            SetTimer(Some(hwnd), TIMER_RETRY, 30_000, None);
+            SetTimer(Some(hwnd), TIMER_RETRY, delay.as_millis() as u32, None);
         }
-        let notify = update_state(hwnd, |state| failed(state, error, http, Instant::now()));
-        if notify == Some(true) {
+        if notify {
             app::notify_unreachable(&describe(error, http));
         }
+        // 빈 화면이나 서버 오류 화면 대신 마지막으로 정상이던 화면을 깔아 둔다
+        show_offline(hwnd);
         app::refresh_status();
         return;
     }
     show(hwnd);
-    unsafe {
-        let _ = KillTimer(Some(hwnd), TIMER_LOGIN_CHECK);
-    }
     if on_dashboard(hwnd) {
-        update_state(hwnd, |_| (State::Ok, ()));
+        let source = webview_of(hwnd).map(|wv| web::source(&wv));
+        WALLS.with(|w| {
+            if let Some(x) = w.borrow_mut().iter_mut().find(|x| x.hwnd == hwnd) {
+                x.state = State::Ok;
+                x.loaded_at = Some(SystemTime::now());
+                x.resume = source;
+                x.unreachable = 0;
+                x.nav_failures = 0;
+            }
+        });
+        unsafe {
+            let _ = KillTimer(Some(hwnd), TIMER_RETRY);
+        }
+        update_stamp(hwnd);
         persist_cookies(false);
     } else {
         // SSO 는 여러 번 리다이렉트되므로 잠시 기다렸다가도 여전히 다른 호스트면 로그인 필요로 판단
@@ -351,6 +459,11 @@ fn on_navigation_completed(hwnd: HWND, ok: bool, error: COREWEBVIEW2_WEB_ERROR_S
         }
     }
     app::refresh_status();
+}
+
+/// 페이지를 n 번째 연달아 열지 못했을 때 다시 열어 볼 때까지 기다릴 시간
+fn retry_delay(n: u32) -> Duration {
+    (RETRY_FIRST * 2u32.saturating_pow(n.saturating_sub(1).min(16))).min(RETRY_MAX)
 }
 
 /// 또 실패했을 때의 다음 상태와, 지금 알려야 하는지 (연속 실패가 FAIL_NOTICE_AFTER 를 넘으면 한 번)
@@ -474,11 +587,21 @@ fn shoot(hwnd: HWND, webview: &ICoreWebView2, done: impl FnOnce(Option<Rc<Vec<u8
     web::capture_jpeg(webview, move |jpeg| {
         let jpeg = jpeg.map(Rc::new);
         if let Some(j) = &jpeg {
-            WALLS.with(|w| {
-                if let Some(x) = w.borrow_mut().iter_mut().find(|x| x.hwnd == hwnd) {
-                    x.shot = Some(j.clone());
+            // 대시보드가 정상일 때의 화면은 페이지를 열지 못할 때 대신 보여 주려고 따로 둔다
+            let good = !is_interactive(hwnd) && !is_offline_page(hwnd);
+            let good = WALLS.with(|w| {
+                let mut w = w.borrow_mut();
+                let x = w.iter_mut().find(|x| x.hwnd == hwnd)?;
+                x.shot = Some(j.clone());
+                let good = good && x.state == State::Ok;
+                if good {
+                    x.good = Some((j.clone(), SystemTime::now()));
                 }
+                Some(good)
             });
+            if good == Some(true) {
+                save_good(hwnd, false);
+            }
         }
         done(jpeg);
     });
@@ -518,31 +641,265 @@ fn on_dashboard(hwnd: HWND) -> bool {
     }
 }
 
+fn is_offline_page(hwnd: HWND) -> bool {
+    webview_of(hwnd).is_some_and(|wv| settings::same_host(&web::source(&wv), &format!("https://{OFFLINE_HOST}/")))
+}
+
+// ---------- 페이지를 열지 못할 때 ----------
+//
+// 새로고침 전에 서버에 닿는지 먼저 확인해서, 닿지 않으면 지금 페이지를 그대로 둔다 (VPN 이 끊긴 동안 등).
+// 그래도 열지 못하면(처음 띄울 때, 서버 오류 등) 오류 화면 대신 마지막으로 정상이던 화면 캡처를 깔아 둔다.
+// 어느 쪽이든 오른쪽 아래에 언제 화면인지와 이유를 붙인다.
+
+fn offline_dir() -> PathBuf {
+    settings::dir().join("offline")
+}
+
+fn prepare_offline_dir() {
+    let dir = offline_dir();
+    let page = dir.join("offline.html");
+    if std::fs::read_to_string(&page).ok().as_deref() != Some(OFFLINE_PAGE) {
+        let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&page, OFFLINE_PAGE));
+        if let Err(e) = written {
+            log!("오프라인 화면을 만들지 못함: {e}");
+        }
+    }
+}
+
+/// 모니터 이름(\\.\DISPLAY1)으로 만든 캡처 파일 이름 (확장자 없이)
+fn shot_name(id: &str) -> String {
+    let name: String = id.chars().filter(char::is_ascii_alphanumeric).collect();
+    if name.is_empty() {
+        "monitor".into()
+    } else {
+        name
+    }
+}
+
+fn to_ms(t: SystemTime) -> u64 {
+    t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// 디스크에 남은 이 모니터의 정상 화면 캡처 시각. 지금과 다른 URL 을 띄울 때 남긴 것이면 None.
+fn read_saved(id: &str, url: &str) -> Option<SystemTime> {
+    let text = std::fs::read_to_string(offline_dir().join(format!("{}.json", shot_name(id)))).ok()?;
+    let meta: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if meta["Url"].as_str() != Some(url) || !offline_dir().join(format!("{}.jpg", shot_name(id))).exists() {
+        return None;
+    }
+    Some(UNIX_EPOCH + Duration::from_millis(meta["At"].as_u64()?))
+}
+
+/// 정상 화면 캡처를 디스크에 남긴다. `force` 가 아니면 SAVE_SHOT_EVERY 에 한 번만.
+fn save_good(hwnd: HWND, force: bool) {
+    let todo = WALLS.with(|w| {
+        let w = w.borrow();
+        let x = w.iter().find(|x| x.hwnd == hwnd)?;
+        let (jpeg, at) = x.good.clone()?;
+        let due = force || x.saved_at.is_none_or(|t| t.elapsed() >= SAVE_SHOT_EVERY);
+        (due && x.saved != Some(at)).then(|| (shot_name(&x.id), x.url.clone(), jpeg, at))
+    });
+    let Some((name, url, jpeg, at)) = todo else { return };
+    let dir = offline_dir();
+    let meta = serde_json::json!({ "Url": url, "At": to_ms(at) }).to_string();
+    let written = std::fs::create_dir_all(&dir)
+        .and_then(|_| std::fs::write(dir.join(format!("{name}.jpg")), &*jpeg))
+        .and_then(|_| std::fs::write(dir.join(format!("{name}.json")), meta));
+    match written {
+        Ok(()) => WALLS.with(|w| {
+            if let Some(x) = w.borrow_mut().iter_mut().find(|x| x.hwnd == hwnd) {
+                x.saved = Some(at);
+                x.saved_at = Some(Instant::now());
+            }
+        }),
+        Err(e) => log!("정상 화면 캡처를 저장하지 못함: {e}"),
+    }
+}
+
+/// 마지막 정상 화면(없으면 '연결하는 중' 문구)을 띄운다
+fn show_offline(hwnd: HWND) {
+    save_good(hwnd, true);
+    let info = WALLS.with(|w| {
+        let w = w.borrow();
+        let x = w.iter().find(|x| x.hwnd == hwnd)?;
+        Some((x.webview.clone()?, shot_name(&x.id), x.saved))
+    });
+    let Some((wv, name, saved)) = info else { return };
+    update_wall(hwnd, |x| x.offline_nav = true);
+    let img = saved.map(|at| format!("{name}.jpg?v={}", to_ms(at)));
+    let arg = serde_json::json!({ "img": img, "msg": t!("wall.connecting") }).to_string();
+    web::navigate(&wv, &format!("https://{OFFLINE_HOST}/offline.html#{}", percent_encode(&arg)));
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// 오른쪽 아래의 갱신 시각 표시를 지금 상태에 맞춘다.
+/// 정상: 마지막으로 불러온 시각 (설정에서 끌 수 있고, 주기 새로고침을 안 하면 의미가 없어 숨긴다).
+/// 열지 못하고 있음: 언제 화면인지와 이유를 눈에 띄게 (설정과 관계없이).
+fn update_stamp(hwnd: HWND) {
+    let s = settings::get();
+    let info = WALLS.with(|w| {
+        let w = w.borrow();
+        let x = w.iter().find(|x| x.hwnd == hwnd)?;
+        Some((x.webview.clone()?, x.state, x.loaded_at, x.saved, x.rect, x.dpi))
+    });
+    let Some((wv, state, loaded_at, saved, rect, dpi)) = info else { return };
+    // 마지막 화면 캡처를 띄워 둔 상태면 그 캡처의 시각, 대시보드가 떠 있으면 그것을 불러온 시각
+    let at = if is_offline_page(hwnd) { saved } else { loaded_at.or(saved) };
+    let (text, warn) = match state {
+        State::Ok if s.show_updated_time && s.reload_minutes > 0 => (Some(t!("wall.updated").to_string()), false),
+        State::Failed { error, http, .. } => {
+            let reason = describe(error, http);
+            let text =
+                if at.is_some() { t!("wall.stale", reason = reason) } else { t!("wall.stale_never", reason = reason) };
+            (Some(text), true)
+        }
+        _ => (None, false),
+    };
+    // 작업 표시줄에 가리지 않도록 작업 영역 안쪽에 붙인다 (CSS px = 물리 px ÷ 배율 ÷ 확대 비율)
+    let work = work_area(&rect);
+    let k = (if dpi == 0 { 96 } else { dpi }) as f64 / 96.0 * s.zoom_percent as f64 / 100.0;
+    let arg = serde_json::json!({
+        "text": text,
+        "at": at.map(to_ms),
+        "warn": warn,
+        "right": ((rect.right - work.right).max(0) as f64 / k).round() + 12.0,
+        "bottom": ((rect.bottom - work.bottom).max(0) as f64 / k).round() + 12.0,
+        "lang": i18n::lang(),
+    });
+    web::execute_script(&wv, &STAMP.replace("__ARG__", &arg.to_string()));
+}
+
 /// 새로고침. 대시보드를 보고 있으면 지금 페이지를 그대로 다시 읽어 조작 모드에서 바꾼 주소(필터·경로)를 지키고,
-/// 로그인 페이지·오류 페이지에 있으면 설정한 URL 로 돌아간다.
+/// 로그인 페이지에 있으면 설정한 URL 로, 페이지를 열지 못해 마지막 화면을 띄워 둔 상태면 마지막으로 보던 주소로 돌아간다.
+/// 먼저 서버에 닿는지 확인해서, 닿지 않으면 지금 화면을 그대로 둔다.
 fn reload(hwnd: HWND) {
     if is_interactive(hwnd) {
         return; // 조작 중에는 새로고침하지 않는다
     }
     // 가려져 있는 동안은 미뤘다가 다시 보일 때 한 번만
-    let hidden = WALLS.with(|w| {
+    let wall = WALLS.with(|w| {
         let mut w = w.borrow_mut();
-        let wall = w.iter_mut().find(|x| x.hwnd == hwnd);
-        wall.map(|x| {
-            x.stale |= x.hidden;
-            x.hidden
-        })
+        let x = w.iter_mut().find(|x| x.hwnd == hwnd)?;
+        x.stale |= x.hidden;
+        Some((x.hidden, x.probing, x.unreachable))
     });
-    if hidden == Some(true) {
+    let Some((hidden, probing, unreachable)) = wall else { return };
+    if hidden || probing {
         return;
     }
-    let state = WALLS.with(|w| w.borrow().iter().find(|x| x.hwnd == hwnd).map(|x| x.state));
-    let (Some(wv), Some(url)) = (webview_of(hwnd), url_of(hwnd)) else { return };
-    if state == Some(State::Ok) && on_dashboard(hwnd) {
+    let Some((_, url)) = reload_target(hwnd) else { return };
+    if unreachable % PROBE_BYPASS_EVERY == PROBE_BYPASS_EVERY - 1 {
+        // 연결 확인이 계속 '안 닿음'이라고 하면 가끔은 직접 열어 본다
+        log!("연결 확인 {unreachable}번 실패, 직접 열어 봄");
+        update_wall(hwnd, |x| x.unreachable += 1);
+        go(hwnd);
+        return;
+    }
+    update_wall(hwnd, |x| x.probing = true);
+    let h = hwnd.0 as isize; // HWND 는 Send 가 아니다
+    std::thread::spawn(move || {
+        let (wparam, lparam) = match net::probe(&url) {
+            None => (0, 0),
+            Some(error) => (error.0 as usize, 1),
+        };
+        unsafe {
+            let _ = PostMessageW(Some(HWND(h as *mut _)), WM_PROBE_DONE, WPARAM(wparam), LPARAM(lparam));
+        }
+    });
+}
+
+/// 새로고침할 때 (지금 페이지를 다시 읽는지, 열 주소)
+fn reload_target(hwnd: HWND) -> Option<(bool, String)> {
+    let (state, url, resume) = WALLS.with(|w| {
+        let w = w.borrow();
+        let x = w.iter().find(|x| x.hwnd == hwnd)?;
+        Some((x.state, x.url.clone(), x.resume.clone()))
+    })?;
+    let wv = webview_of(hwnd)?;
+    Some(match state {
+        State::Ok | State::Failed { .. } if on_dashboard(hwnd) => (true, web::source(&wv)),
+        State::Failed { .. } => (false, resume.filter(|r| settings::same_host(r, &url)).unwrap_or(url)),
+        _ => (false, url),
+    })
+}
+
+/// 연결 확인 결과. `error` 가 있으면 서버에 닿지 않았다.
+fn on_probe_done(hwnd: HWND, error: Option<COREWEBVIEW2_WEB_ERROR_STATUS>) {
+    update_wall(hwnd, |x| x.probing = false);
+    let Some(error) = error else {
+        update_wall(hwnd, |x| x.unreachable = 0);
+        go(hwnd);
+        return;
+    };
+    let out = WALLS.with(|w| {
+        let mut w = w.borrow_mut();
+        let x = w.iter_mut().find(|x| x.hwnd == hwnd)?;
+        let (state, notify) = failed(x.state, error, 0, Instant::now());
+        x.state = state;
+        x.unreachable += 1;
+        Some((notify, x.unreachable))
+    });
+    let Some((notify, count)) = out else { return };
+    if count == 1 {
+        log!("서버에 닿지 않아 지금 화면을 그대로 둠 ({}), {}초마다 확인", describe(error, 0), PROBE_RETRY.as_secs());
+    }
+    unsafe {
+        SetTimer(Some(hwnd), TIMER_RETRY, PROBE_RETRY.as_millis() as u32, None);
+    }
+    if notify {
+        app::notify_unreachable(&describe(error, 0));
+    }
+    update_stamp(hwnd);
+    app::refresh_status();
+}
+
+/// 실제로 다시 읽는다 (연결 확인을 마친 뒤)
+fn go(hwnd: HWND) {
+    if is_interactive(hwnd) {
+        // 확인하는 사이 조작 모드에 들어갔다. 페이지를 열지 못하고 있던 중이면 나중에 다시 시도한다.
+        let failed =
+            WALLS.with(|w| w.borrow().iter().any(|x| x.hwnd == hwnd && matches!(x.state, State::Failed { .. })));
+        if failed {
+            unsafe {
+                SetTimer(Some(hwnd), TIMER_RETRY, PROBE_RETRY.as_millis() as u32, None);
+            }
+        }
+        return;
+    }
+    let hidden = WALLS.with(|w| {
+        let mut w = w.borrow_mut();
+        let x = w.iter_mut().find(|x| x.hwnd == hwnd)?;
+        x.stale |= x.hidden;
+        Some(x.hidden)
+    });
+    if hidden != Some(false) {
+        return;
+    }
+    let (Some(wv), Some((same_page, url))) = (webview_of(hwnd), reload_target(hwnd)) else { return };
+    if same_page {
         web::reload(&wv);
     } else {
         web::navigate(&wv, &url);
     }
+}
+
+fn update_wall(hwnd: HWND, f: impl FnOnce(&mut Wall)) {
+    WALLS.with(|w| {
+        if let Some(x) = w.borrow_mut().iter_mut().find(|x| x.hwnd == hwnd) {
+            f(x);
+        }
+    });
 }
 
 /// 로그인 페이지·오류 페이지에 머물러 있는 모니터만 설정한 URL 로 다시 연다 (로그인 직후)
@@ -815,6 +1172,8 @@ fn exit_interactive_later(hwnd: HWND) {
 }
 
 const WM_EXIT_INTERACTIVE: u32 = WM_APP + 30;
+/// 연결 확인 스레드가 끝나면: wparam = 오류 상태, lparam = 서버에 닿지 않았으면 1
+const WM_PROBE_DONE: u32 = WM_APP + 31;
 
 pub fn destroy_all() {
     let walls = WALLS.with(|w| std::mem::take(&mut *w.borrow_mut()));
@@ -833,7 +1192,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_TIMER => {
             match wparam.0 {
                 TIMER_RELOAD => reload(hwnd),
-                TIMER_RETRY => {
+                // 조작 중이면 타이머를 그대로 둬서 나중에 다시 시도한다
+                TIMER_RETRY if !is_interactive(hwnd) => {
                     let _ = KillTimer(Some(hwnd), TIMER_RETRY);
                     reload(hwnd);
                 }
@@ -844,7 +1204,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 }
                 TIMER_LOGIN_CHECK => {
                     let _ = KillTimer(Some(hwnd), TIMER_LOGIN_CHECK);
-                    if !on_dashboard(hwnd) {
+                    if !on_dashboard(hwnd) && !is_offline_page(hwnd) {
                         update_state(hwnd, |_| (State::Login, ()));
                         app::refresh_status();
                         app::notify_login_required();
@@ -863,6 +1223,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         // 다른 창을 클릭하면 배경화면으로 돌아간다
         WM_ACTIVATE if (wparam.0 as u32 & 0xFFFF) == WA_INACTIVE && is_interactive(hwnd) => {
             exit_interactive_later(hwnd)
+        }
+        WM_PROBE_DONE => {
+            let error = (lparam.0 != 0).then_some(COREWEBVIEW2_WEB_ERROR_STATUS(wparam.0 as i32));
+            on_probe_done(hwnd, error);
+            return LRESULT(0);
         }
         WM_EXIT_INTERACTIVE => {
             if is_interactive(hwnd) {
@@ -903,6 +1268,20 @@ mod tests {
         // 한 번 성공하면 처음부터 다시 센다
         let (_, n5) = failed(State::Ok, DNS, 0, t0 + FAIL_NOTICE_AFTER * 3);
         assert!(!n5);
+    }
+
+    #[test]
+    fn retry_backs_off_to_five_minutes() {
+        let secs: Vec<u64> = (1..=7).map(|n| retry_delay(n).as_secs()).collect();
+        assert_eq!(secs, [30, 60, 120, 240, 300, 300, 300]);
+        assert_eq!(retry_delay(u32::MAX), RETRY_MAX);
+    }
+
+    #[test]
+    fn offline_page_arguments() {
+        assert_eq!(shot_name(r"\\.\DISPLAY1"), "DISPLAY1");
+        assert_eq!(shot_name(r"\\.\"), "monitor");
+        assert_eq!(percent_encode(r#"{"a":"b c—"}"#), "%7B%22a%22%3A%22b%20c%E2%80%94%22%7D");
     }
 
     #[test]
