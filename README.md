@@ -6,6 +6,8 @@
   <a href="https://github.com/geniuskey/dashwall/releases"><img src="https://img.shields.io/github/downloads/geniuskey/dashwall/total?style=for-the-badge" alt="다운로드 수" align="top"></a>
 </p>
 
+소개 페이지: https://pages.euiyun.com/dashwall/
+
 URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕화면 배경으로 띄워 두는 도구.
 
 - **로그인 모드**: 일반 브라우저 창에서 SSO/OTP 등 로그인을 끝까지 진행

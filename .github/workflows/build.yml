@@ -2,7 +2,10 @@ name: build
 
 on:
   push:
+    # 소개 페이지(docs/)만 바뀐 push 는 exe 를 다시 빌드하지 않는다 (태그 push 에는 paths 가 적용되지 않음)
+    paths-ignore: ['docs/**', '.github/workflows/pages.yml']
   pull_request:
+    paths-ignore: ['docs/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
