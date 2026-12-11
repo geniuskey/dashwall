@@ -1,0 +1,243 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
+:root{
+  --bg:#F3F5F8;--card:#fff;--ink:#0E1A2B;--body:#334155;--muted:#5B6B80;--line:#E3E8EF;--field:#C9D2DE;
+  --brand:#0B5CC4;--brand-soft:#E8F1FC;--accent:#FFC83D;--danger:#C42B1C;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--body);
+  font:13.5px/1.4 "Segoe UI Variable Text","Segoe UI","Malgun Gothic",system-ui,sans-serif;-webkit-font-smoothing:antialiased;user-select:none}
+body:not(.ready) *,body:not(.ready) *::after{transition:none!important}
+main{flex:1;min-height:0;overflow:auto}
+.inner{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 18px 12px;align-items:start}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+h2{margin:0 0 6px 2px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 1px 2px rgba(14,26,43,.04)}
+.row{display:flex;align-items:center;gap:12px;min-height:50px;padding:8px 14px}
+.row+.row,.card>*+.row{border-top:1px solid var(--line)}
+.row .txt{flex:1;min-width:0}
+.t{color:var(--ink)}
+.d{color:var(--muted);font-size:12px;margin-top:1px}
+.stack{padding:12px 14px}
+.stack label{display:block;color:var(--ink);margin-bottom:6px}
+input[type=text],input[type=number]{height:32px;padding:0 10px;border:1px solid var(--field);border-bottom-color:#A9B5C4;border-radius:6px;
+  background:#fff;color:var(--ink);font:inherit;outline:none;transition:border-color .12s,box-shadow .12s}
+input[type=text]{width:100%}
+input[type=text]::placeholder{color:#9AA6B6}
+input:focus{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
+input:disabled{background:#F4F6F9;color:#9AA6B6;border-color:var(--line)}
+input.bad{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.num{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.num input{width:76px;text-align:right}
+input::-webkit-inner-spin-button{opacity:.6}
+/* 토글 스위치 (Windows 11 모양) */
+input.sw{appearance:none;flex:none;position:relative;width:40px;height:20px;margin:0;border:1px solid #8A97A8;border-radius:10px;background:#fff;cursor:pointer;transition:background .15s,border-color .15s}
+input.sw::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:#5B6B80;transition:transform .15s,background .15s}
+input.sw:checked{background:var(--brand);border-color:var(--brand)}
+input.sw:checked::after{transform:translateX(20px);background:#fff}
+input.sw:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+label.row{cursor:pointer}
+kbd{font:600 11px "Cascadia Code",Consolas,monospace;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;background:#F7F9FB;color:var(--ink)}
+/* 모니터 배치도 */
+.layout{position:relative;height:150px;margin:12px 14px 0;border-radius:8px;background:#EEF2F7;
+  background-image:radial-gradient(#D9E0EA 1px,transparent 1px);background-size:12px 12px}
+.disp{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;overflow:hidden;
+  padding:2px;border:1.5px dashed #A4B0C0;border-radius:5px;background:rgba(255,255,255,.6);color:#8A97A8;
+  font:inherit;font-size:11px;line-height:1.2;text-align:center;cursor:pointer;transition:background .12s,border-color .12s,box-shadow .12s}
+.disp b{font-size:22px;font-weight:600;line-height:1}
+.disp span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.disp.on{border:1.5px solid var(--brand);background:linear-gradient(180deg,#3AA0FF,#0B5CC4);color:#fff}
+.disp.on span{color:#DCEBFF}
+.disp:hover{box-shadow:0 0 0 3px rgba(11,92,196,.18)}
+.disp.sel{box-shadow:0 0 0 3px var(--accent)}
+.disp:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.disp .star{position:absolute;top:3px;right:5px;font-size:10px}
+.edit{padding:12px 14px 14px}
+.edit .head{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.edit .head .txt{flex:1;min-width:0}
+.edit .t,.edit .d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:6px;background:var(--brand-soft);color:var(--brand);font-weight:700}
+.adv{padding:12px 14px}
+.adv .d{margin-top:6px}
+/* 아래 막대 */
+footer{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--line);background:#fff}
+footer .brand{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;white-space:nowrap}
+footer .brand svg{width:20px;height:20px}
+footer .brand b{color:var(--ink);font-weight:600}
+.err{flex:1;min-width:0;color:var(--danger);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+footer button{height:32px;min-width:88px;padding:0 18px;border-radius:6px;border:1px solid var(--field);background:#fff;color:var(--ink);font:inherit;cursor:pointer}
+footer button:hover{background:#F4F6F9}
+footer button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+footer button.primary:hover{background:#0A52B0}
+footer button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+</style></head><body>
+<main><div class="inner" id="inner">
+  <div class="col">
+    <section>
+      <h2>대시보드</h2>
+      <div class="card">
+        <div class="stack">
+          <label for="url">기본 URL</label>
+          <input type="text" id="url" placeholder="https://dashboard.example.com" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="row"><div class="txt"><div class="t">새로고침 주기</div><div class="d">0 이면 새로고침하지 않음</div></div>
+          <div class="num"><input type="number" id="reload" min="0" max="1440">분</div></div>
+        <div class="row"><div class="txt"><div class="t">확대 비율</div></div>
+          <div class="num"><input type="number" id="zoom" min="25" max="400" step="5">%</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>모니터</h2>
+      <div class="card">
+        <div class="layout" id="layout"></div>
+        <div class="edit">
+          <div class="head">
+            <div class="badge" id="mnum"></div>
+            <div class="txt"><div class="t" id="mname"></div><div class="d" id="mmeta"></div></div>
+            <input type="checkbox" class="sw" id="mon" title="이 모니터에 표시">
+          </div>
+          <input type="text" id="murl" spellcheck="false" autocomplete="off" placeholder="비우면 기본 URL">
+        </div>
+        <label class="row"><div class="txt"><div class="t">새로 연결되는 모니터에도 표시</div><div class="d">처음 보는 모니터에 기본 URL 을 띄움</div></div>
+          <input type="checkbox" class="sw" id="all"></label>
+      </div>
+    </section>
+  </div>
+  <div class="col">
+    <section>
+      <h2>동작</h2>
+      <div class="card">
+        <label class="row"><div class="txt"><div class="t">가려져 있을 때 멈추기</div><div class="d">전체 화면·최대화 창, 화면 잠금 중 — 배터리 절약</div></div>
+          <input type="checkbox" class="sw" id="pause"></label>
+        <label class="row"><div class="txt"><div class="t">스크롤바 숨기기</div></div>
+          <input type="checkbox" class="sw" id="scroll"></label>
+        <div class="row"><div class="txt"><div class="t">조작 모드 자동 해제</div><div class="d"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd> 로 조작, <kbd>Esc</kbd> 로 복귀</div></div>
+          <div class="num"><input type="number" id="idle" min="10" max="3600">초</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>일반</h2>
+      <div class="card">
+        <label class="row"><div class="txt"><div class="t">로그인 유지</div><div class="d">재부팅 후에도 다시 로그인하지 않음</div></div>
+          <input type="checkbox" class="sw" id="persist"></label>
+        <label class="row"><div class="txt"><div class="t">Windows 시작 시 자동 실행</div></div>
+          <input type="checkbox" class="sw" id="auto"></label>
+        <label class="row"><div class="txt"><div class="t">새 버전 자동 업데이트</div></div>
+          <input type="checkbox" class="sw" id="update"></label>
+      </div>
+    </section>
+    <section>
+      <h2>고급</h2>
+      <div class="card adv">
+        <label class="t" for="args" style="display:block;margin-bottom:6px">추가 브라우저 인자</label>
+        <input type="text" id="args" placeholder="예: --auth-server-allowlist=*.corp.example.com" spellcheck="false" autocomplete="off">
+        <div class="d">바꾸면 DashWall 을 다시 시작해야 적용됩니다.</div>
+      </div>
+    </section>
+  </div>
+</div></main>
+<footer>
+  <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3AA0FF"/><stop offset="1" stop-color="#0B5CC4"/></linearGradient></defs><rect x="2" y="6.4" width="60" height="43.5" rx="6.4" fill="#46596E"/><rect x="26.9" y="49" width="10.2" height="7" fill="#46596E"/><rect x="15.4" y="55" width="33.3" height="5.8" rx="2.5" fill="#46596E"/><rect x="6.4" y="10.9" width="51.2" height="34.5" rx="2.5" fill="url(#g)"/><g fill="#fff"><rect x="11.5" y="32" width="7" height="8.3"/><rect x="21.8" y="24.3" width="7" height="16"/><rect x="32" y="28.2" width="7" height="12.1"/><rect x="42.2" y="17.3" width="7" height="23"/></g><circle cx="53.4" cy="16" r="2.3" fill="#FFC83D"/></svg>
+    <b>DashWall</b><span id="ver"></span></div>
+  <div class="err" id="err"></div>
+  <button id="cancel">취소</button><button id="save" class="primary">저장</button>
+</footer>
+<script>
+const S = __DATA__;
+const $ = id => document.getElementById(id);
+const post = o => chrome.webview.postMessage(JSON.stringify(o));
+$('ver').textContent = S.Version ? 'v' + S.Version : '';
+url.value = S.Url; reload.value = S.ReloadMinutes; zoom.value = S.ZoomPercent; idle.value = S.InteractiveTimeoutSeconds;
+all.checked = S.AllMonitors; scroll.checked = S.HideScrollbars; pause.checked = S.PauseWhenHidden; persist.checked = S.PersistSessionCookies;
+auto.checked = S.Autostart; update.checked = S.AutoUpdate; args.value = S.BrowserArguments;
+
+// 모니터: Windows 디스플레이 설정처럼 배치도를 그리고, 고른 모니터 하나를 아래에서 편집한다
+// (모니터가 몇 개든 창 높이가 늘지 않도록)
+const known = Object.fromEntries((S.Monitors || []).map(m => [m.Id, m]));
+const mons = S.Detected.map((d, i) => {
+  const m = known[d.Id] || {Enabled: d.Primary || S.AllMonitors, Url: ''};
+  return {d, n: i + 1, on: !!m.Enabled, url: m.Url || ''};
+});
+const host = u => { try { return new URL(/^https?:\/\//i.test(u) ? u : 'https://' + u).host; } catch { return u; } };
+let cur = null;
+if (!mons.length) layout.parentElement.parentElement.hidden = true;
+else {
+  const ds = S.Detected;
+  const minX = Math.min(...ds.map(d => d.X)), minY = Math.min(...ds.map(d => d.Y));
+  const w = Math.max(...ds.map(d => d.X + d.Width)) - minX, h = Math.max(...ds.map(d => d.Y + d.Height)) - minY;
+  const pad = 14, W = layout.clientWidth - pad * 2, H = layout.clientHeight - pad * 2;
+  const k = Math.min(W / w, H / h), ox = pad + (W - w * k) / 2, oy = pad + (H - h * k) / 2, gap = 3;
+  for (const m of mons) {
+    const b = m.el = document.createElement('button');
+    b.className = 'disp';
+    Object.assign(b.style, {left: ox + (m.d.X - minX) * k + gap / 2 + 'px', top: oy + (m.d.Y - minY) * k + gap / 2 + 'px',
+      width: m.d.Width * k - gap + 'px', height: m.d.Height * k - gap + 'px'});
+    b.innerHTML = '<b></b><span></span>' + (m.d.Primary ? '<i class="star" title="주 모니터">★</i>' : '');
+    b.firstChild.textContent = m.n;
+    b.onclick = () => select(m);
+    b.ondblclick = () => { m.on = !m.on; select(m); };
+    layout.appendChild(b);
+    paint(m);
+  }
+  select(mons.find(m => m.d.Primary) || mons[0], true);
+}
+function paint(m) {
+  m.el.classList.toggle('on', m.on);
+  m.el.querySelector('span').textContent = !m.on ? '꺼짐' : m.url.trim() ? host(m.url.trim()) : '기본 URL';
+  m.el.title = `모니터 ${m.n}${m.d.Name ? ' · ' + m.d.Name : ''}\n${m.on ? (m.url.trim() || '기본 URL') : '표시 안 함'}`;
+}
+function select(m, quiet) {
+  cur = m;
+  for (const x of mons) x.el.classList.toggle('sel', x === m);
+  mnum.textContent = m.n;
+  mname.textContent = `모니터 ${m.n}${m.d.Name ? ' · ' + m.d.Name : ''}`;
+  mmeta.textContent = `${m.d.Width}×${m.d.Height} · ${m.d.Scale}%${m.d.Primary ? ' · 주 모니터' : ''}`;
+  mname.title = `${m.d.Id} · 위치 (${m.d.X}, ${m.d.Y})`;
+  mon.checked = m.on; murl.value = m.url; murl.disabled = !m.on; murl.classList.remove('bad');
+  paint(m);
+  if (!quiet && m.on) murl.focus();
+}
+mon.onchange = () => { cur.on = mon.checked; murl.disabled = !cur.on; paint(cur); if (cur.on) murl.focus(); };
+murl.oninput = () => { cur.url = murl.value; murl.classList.remove('bad'); paint(cur); };
+url.oninput = () => url.classList.remove('bad');
+
+const int = (el, def) => { const v = parseInt(el.value); return Number.isFinite(v) ? Math.min(+el.max, Math.max(+el.min, v)) : def; };
+for (const el of [reload, zoom, idle]) el.onblur = () => { if (el.value !== '') el.value = int(el, el.value); };
+
+save.onclick = () => post({cmd: 'save', autostart: auto.checked, data: {...S,
+  Monitors: [
+    // 지금 연결되지 않은 모니터(노트북 도킹 해제 등)의 설정은 그대로 둔다
+    ...(S.Monitors || []).filter(m => !S.Detected.some(d => d.Id === m.Id)),
+    ...mons.map(m => ({Id: m.d.Id, Enabled: m.on, Url: m.url.trim()})),
+  ],
+  Url: url.value, ReloadMinutes: int(reload, 0), ZoomPercent: int(zoom, 100), InteractiveTimeoutSeconds: int(idle, 60),
+  AllMonitors: all.checked, AutoUpdate: update.checked, HideScrollbars: scroll.checked, PauseWhenHidden: pause.checked,
+  PersistSessionCookies: persist.checked, BrowserArguments: args.value}});
+cancel.onclick = () => post({cmd: 'cancel'});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') cancel.click();
+  else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') save.click();
+});
+chrome.webview.addEventListener('message', e => {
+  const r = e.data;
+  err.textContent = r.error || '';
+  err.title = r.error || '';
+  if (r.field === 'url') { url.classList.add('bad'); url.focus(); }
+  const m = r.monitor && mons.find(x => x.d.Id === r.monitor);
+  if (m) { select(m); murl.classList.add('bad'); }
+});
+
+// 창 높이를 내용에 맞춘다 (화면보다 크면 창은 화면 높이까지, 나머지는 스크롤)
+let dpr = 0;
+const fit = () => {
+  dpr = devicePixelRatio;
+  const main = document.querySelector('main');
+  const h = document.documentElement.clientHeight - main.clientHeight + $('inner').offsetHeight;
+  post({cmd: 'size', height: Math.ceil(h * dpr)});
+};
+addEventListener('resize', () => { if (devicePixelRatio !== dpr) fit(); });
+fit();
+url.focus();
+requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));
+</script></body></html>

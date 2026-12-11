@@ -4,130 +4,26 @@ use std::cell::RefCell;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, WHITE_BRUSH};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, GetStockObject, MonitorFromPoint, MonitorFromWindow, HBRUSH, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, WHITE_BRUSH,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::{app, desktop, settings, util, web};
 
 const CLASS: PCWSTR = w!("DashWallSettings");
 
-const HTML: &str = r##"<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;background:#fafafa;color:#1b1b1b;font:14px "Segoe UI","Malgun Gothic",sans-serif}
-body{padding:20px 24px}
-h1{font-size:18px;margin:0 0 12px}
-label.row{display:block;margin:14px 0 4px;font-weight:600}
-input[type=text],input[type=number]{width:100%;box-sizing:border-box;height:32px;padding:0 10px;border:1px solid #c8c8c8;border-radius:6px;font:inherit;background:#fff}
-input[type=number]{width:130px}
-.grid{display:flex;gap:20px}
-.check{display:flex;gap:8px;align-items:center;margin:10px 0}
-.hint{color:#666;font-size:12px;margin-top:4px}
-.err{color:#c42b1c;min-height:20px;margin-top:10px}
-.mon{display:flex;gap:10px;align-items:center;margin:6px 0}
-.layout{position:relative;height:190px;margin:4px 0 8px;background:#f0f0f0;border:1px solid #e0e0e0;border-radius:8px}
-.disp{position:absolute;box-sizing:border-box;border:2px solid #9a9a9a;border-radius:4px;background:#fff;color:#555;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;text-align:center;line-height:1.25;font-size:11px;user-select:none}
-.disp b{font-size:26px;font-weight:600;line-height:1.1}
-.disp.on{border-color:#0067c0;background:#e5f1fb;color:#003e73}
-.disp.sel{box-shadow:0 0 0 3px #f9a825}
-.mon .name{flex:none;width:280px;display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mon input[type=text]{flex:1}
-.mon input[type=text]:disabled{background:#f0f0f0;color:#999}
-.mon .sub{display:block;color:#666;font-size:12px;font-weight:400}
-.mon .name span{overflow:hidden;text-overflow:ellipsis}
-.buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
-button{height:32px;padding:0 20px;border-radius:6px;border:1px solid #c8c8c8;background:#fff;font:inherit;cursor:pointer}
-button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
-</style></head><body>
-<h1>DashWall 설정</h1>
-<label class="row" for="url">기본 URL</label>
-<input type="text" id="url" placeholder="https://dashboard.example.com" spellcheck="false" autocomplete="off">
-<div class="grid">
-  <div><label class="row" for="reload">새로고침 주기 (분, 0=안 함)</label><input type="number" id="reload" min="0" max="1440"></div>
-  <div><label class="row" for="zoom">확대 비율 (%)</label><input type="number" id="zoom" min="25" max="400" step="5"></div>
-  <div><label class="row" for="idle">조작 모드 자동 해제 (초)</label><input type="number" id="idle" min="10" max="3600"></div>
-</div>
-<div class="hint">Ctrl+Alt+D: 배경화면을 잠깐 조작 (Esc 로 복귀)</div>
-<label class="row">모니터별 설정</label>
-<div class="layout" id="layout"></div>
-<div id="mons"></div>
-<label class="check"><input type="checkbox" id="all"> 새로 연결되는 모니터에도 기본 URL 표시</label>
-<label class="check"><input type="checkbox" id="scroll"> 스크롤바 숨기기</label>
-<label class="check"><input type="checkbox" id="pause"> 가려져 있을 때 멈추기 (전체 화면·최대화 창, 화면 잠금 — 배터리 절약)</label>
-<label class="check"><input type="checkbox" id="persist"> 로그인 유지 (재부팅 후에도 다시 로그인하지 않음)</label>
-<label class="check"><input type="checkbox" id="auto"> Windows 시작 시 자동 실행</label>
-<label class="check"><input type="checkbox" id="update"> 새 버전 자동 업데이트</label>
-<label class="row" for="args">추가 브라우저 인자</label>
-<input type="text" id="args" placeholder="예: --auth-server-allowlist=*.corp.example.com" spellcheck="false" autocomplete="off">
-<div class="hint">바꾸면 DashWall 을 다시 시작해야 적용됩니다.</div>
-<div class="err" id="err"></div>
-<div class="buttons"><button id="cancel">취소</button><button id="save" class="primary">저장</button></div>
-<script>
-const S = __DATA__;
-url.value = S.Url; reload.value = S.ReloadMinutes; zoom.value = S.ZoomPercent; idle.value = S.InteractiveTimeoutSeconds;
-all.checked = S.AllMonitors; scroll.checked = S.HideScrollbars; pause.checked = S.PauseWhenHidden; persist.checked = S.PersistSessionCookies;
-auto.checked = S.Autostart; update.checked = S.AutoUpdate; args.value = S.BrowserArguments;
-const known = Object.fromEntries((S.Monitors || []).map(m => [m.Id, m]));
-// Windows 디스플레이 설정처럼 모니터 배치를 축소해서 그린다 (좌표는 물리 픽셀, 주 모니터 왼쪽 위가 0,0)
-const box = (() => {
-  const ds = S.Detected;
-  if (!ds.length) { layout.style.display = 'none'; return () => ({}); }
-  const minX = Math.min(...ds.map(d => d.X)), minY = Math.min(...ds.map(d => d.Y));
-  const w = Math.max(...ds.map(d => d.X + d.Width)) - minX, h = Math.max(...ds.map(d => d.Y + d.Height)) - minY;
-  const pad = 14, W = layout.clientWidth - pad * 2, H = layout.clientHeight - pad * 2;
-  const k = Math.min(W / w, H / h), ox = pad + (W - w * k) / 2, oy = pad + (H - h * k) / 2;
-  return d => ({left: ox + (d.X - minX) * k + 'px', top: oy + (d.Y - minY) * k + 'px',
-    width: d.Width * k - 2 + 'px', height: d.Height * k - 2 + 'px'});
-})();
-const rows = S.Detected.map((d, i) => {
-  const m = known[d.Id] || {Enabled: d.Primary || S.AllMonitors, Url: ''};
-  const row = document.createElement('div');
-  row.className = 'mon';
-  row.innerHTML = '<label class="name"><input type="checkbox"><span></span></label>' +
-    '<input type="text" spellcheck="false" autocomplete="off" placeholder="비우면 기본 URL">';
-  const [cb, txt] = row.querySelectorAll('input');
-  const name = row.querySelector('span');
-  const size = `${d.Width}×${d.Height}`, detail = `${size} · ${d.Scale}% · 위치 (${d.X}, ${d.Y})`;
-  name.textContent = `모니터 ${i + 1}${d.Primary ? ' (주 모니터)' : ''}${d.Name ? ' · ' + d.Name : ''}`;
-  name.insertAdjacentHTML('beforeend', '<span class="sub"></span>');
-  name.lastChild.textContent = detail;
-  name.title = `${d.Id}\n${detail}`;
-  cb.checked = m.Enabled; txt.value = m.Url || '';
+/// 설정 페이지. `__DATA__` 자리에 설정 JSON 이 들어간다.
+const HTML: &str = include_str!("settings.html");
 
-  const disp = document.createElement('div');
-  disp.className = 'disp';
-  Object.assign(disp.style, box(d));
-  disp.innerHTML = '<b></b><span></span><span></span>';
-  disp.children[0].textContent = i + 1;
-  disp.children[1].textContent = size;
-  disp.children[2].textContent = d.Scale + '%' + (d.Primary ? ' · 주' : '');
-  disp.title = name.title;
-  layout.appendChild(disp);
-
-  const sync = () => { txt.disabled = !cb.checked; disp.classList.toggle('on', cb.checked); };
-  const select = on => disp.classList.toggle('sel', on);
-  cb.onchange = sync; sync();
-  row.onmouseenter = () => select(true); row.onmouseleave = () => select(false);
-  disp.onmouseenter = () => select(true); disp.onmouseleave = () => select(false);
-  disp.onclick = () => { cb.checked = !cb.checked; sync(); if (cb.checked) txt.focus(); };
-  mons.appendChild(row);
-  return {d, cb, txt};
-});
-const monitorSettings = () => [
-  // 지금 연결되지 않은 모니터(노트북 도킹 해제 등)의 설정은 그대로 둔다
-  ...(S.Monitors || []).filter(m => !S.Detected.some(d => d.Id === m.Id)),
-  ...rows.map(r => ({Id: r.d.Id, Enabled: r.cb.checked, Url: r.txt.value.trim()})),
-];
-const post = o => chrome.webview.postMessage(JSON.stringify(o));
-save.onclick = () => post({cmd:'save', autostart: auto.checked, data: {...S, Monitors: monitorSettings(),
-  Url: url.value, ReloadMinutes: Math.max(0, parseInt(reload.value) || 0), ZoomPercent: parseInt(zoom.value) || 100,
-  InteractiveTimeoutSeconds: parseInt(idle.value) || 60,
-  AllMonitors: all.checked, AutoUpdate: update.checked, HideScrollbars: scroll.checked, PauseWhenHidden: pause.checked, PersistSessionCookies: persist.checked,
-  BrowserArguments: args.value}});
-cancel.onclick = () => post({cmd:'cancel'});
-document.addEventListener('keydown', e => { if (e.key === 'Enter') save.click(); if (e.key === 'Escape') cancel.click(); });
-chrome.webview.addEventListener('message', e => { err.textContent = e.data.error || ''; });
-url.focus();
-</script></body></html>"##;
+/// 페이지 기준 창 너비 (CSS 픽셀). 높이는 페이지가 내용에 맞춰 알려 준다.
+const WIDTH: f64 = 900.0;
+/// 높이를 알려 주기 전 예상값
+const HEIGHT: f64 = 660.0;
+/// 페이지가 늦어도 창은 보이게
+const TIMER_SHOW: usize = 1;
 
 struct SettingsWindow {
     hwnd: HWND,
@@ -152,17 +48,22 @@ pub fn show() {
         }
         return;
     }
-    let scale = util::scale(None);
+    // 커서가 있는 모니터에 만들어야 그 모니터의 DPI 로 시작한다. 크기를 맞춘 뒤 보여 준다.
+    let work = unsafe {
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        monitor_work_area(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY))
+    };
     let hwnd = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
             w!("DashWall 설정"),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            (720.0 * scale) as i32,
-            ((900.0 * scale) as i32).min(GetSystemMetrics(SM_CYMAXIMIZED)),
+            work.left,
+            work.top,
+            100,
+            100,
             None,
             None,
             Some(util::instance()),
@@ -171,9 +72,10 @@ pub fn show() {
     };
     let Ok(hwnd) = hwnd else { return };
     WINDOW.with(|w| *w.borrow_mut() = Some(SettingsWindow { hwnd, controller: None, saved: false }));
+    let scale = util::scale(Some(hwnd));
+    set_client_size(hwnd, (WIDTH * scale) as i32, (HEIGHT * scale) as i32, true);
     unsafe {
-        let _ = ShowWindow(hwnd, SW_SHOW);
-        let _ = SetForegroundWindow(hwnd);
+        SetTimer(Some(hwnd), TIMER_SHOW, 3000, None);
     }
     web::create_controller(hwnd, move |c| on_controller(hwnd, c));
 }
@@ -209,6 +111,7 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>) {
 
     let mut data = serde_json::to_value(settings::get()).unwrap_or_default();
     data["Autostart"] = settings::autostart_enabled().into();
+    data["Version"] = env!("CARGO_PKG_VERSION").into();
     let names = desktop::friendly_names();
     let detected: Vec<serde_json::Value> = desktop::monitors()
         .iter()
@@ -244,22 +147,22 @@ fn on_message(hwnd: HWND, webview: &ICoreWebView2, message: &str) {
             let Some(url) = settings::normalize_url(&s.url) else {
                 web::post_json(
                     webview,
-                    r#"{"error":"http:// 또는 https:// 로 시작하는 올바른 URL 을 입력해 주세요."}"#,
+                    r#"{"error":"http:// 또는 https:// 로 시작하는 올바른 URL 을 입력해 주세요.","field":"url"}"#,
                 );
                 return;
             };
             s.url = url;
-            for m in &mut s.monitors {
-                let u = m.url.trim();
+            for mon in &mut s.monitors {
+                let u = mon.url.trim();
                 if u.is_empty() {
                     continue;
                 }
                 let Some(u) = settings::normalize_url(u) else {
                     let msg = format!("모니터별 URL 이 올바르지 않습니다: {u}");
-                    web::post_json(webview, &serde_json::json!({ "error": msg }).to_string());
+                    web::post_json(webview, &serde_json::json!({ "error": msg, "monitor": mon.id }).to_string());
                     return;
                 };
-                m.url = u;
+                mon.url = u;
             }
             if let Err(e) = settings::save(s) {
                 web::post_json(webview, &serde_json::json!({ "error": format!("저장 실패: {e}") }).to_string());
@@ -274,7 +177,57 @@ fn on_message(hwnd: HWND, webview: &ICoreWebView2, message: &str) {
             close_later(hwnd);
         }
         "cancel" => close_later(hwnd),
+        "size" => {
+            // 페이지 내용 높이 (물리 픽셀). 너비는 그대로, 처음 한 번은 화면 가운데에 놓고 보여 준다.
+            let Some(height) = m["height"].as_i64() else { return };
+            let mut client = RECT::default();
+            let visible = unsafe {
+                let _ = GetClientRect(hwnd, &mut client);
+                IsWindowVisible(hwnd).as_bool()
+            };
+            set_client_size(hwnd, client.right, height.clamp(100, 10_000) as i32, !visible);
+            if !visible {
+                reveal(hwnd);
+            }
+        }
         _ => {}
+    }
+}
+
+fn monitor_work_area(monitor: windows::Win32::Graphics::Gdi::HMONITOR) -> RECT {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetMonitorInfoW(monitor, &mut info);
+    }
+    info.rcWork
+}
+
+/// 클라이언트 영역을 w×h (물리 픽셀)로. 창이 있는 모니터의 작업 영역을 넘지 않게 줄이고 안으로 밀어 넣는다.
+fn set_client_size(hwnd: HWND, w: i32, h: i32, center: bool) {
+    let (mut wr, mut cr) = (RECT::default(), RECT::default());
+    unsafe {
+        let _ = GetWindowRect(hwnd, &mut wr);
+        let _ = GetClientRect(hwnd, &mut cr);
+    }
+    let work = monitor_work_area(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) });
+    let (ww, wh) = (work.right - work.left, work.bottom - work.top);
+    let w = (w + (wr.right - wr.left) - cr.right).min(ww);
+    let h = (h + (wr.bottom - wr.top) - cr.bottom).min(wh);
+    let (x, y) = if center {
+        (work.left + (ww - w) / 2, work.top + (wh - h) / 2)
+    } else {
+        (wr.left.clamp(work.left, work.right - w), wr.top.clamp(work.top, work.bottom - h))
+    };
+    unsafe {
+        let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+fn reveal(hwnd: HWND) {
+    unsafe {
+        let _ = KillTimer(Some(hwnd), TIMER_SHOW);
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
     }
 }
 
@@ -291,6 +244,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             if let Some(c) = WINDOW.with(|w| w.borrow().as_ref().and_then(|w| w.controller.clone())) {
                 web::fit(&c, hwnd);
             }
+        }
+        WM_TIMER if wparam.0 == TIMER_SHOW => {
+            reveal(hwnd);
+            return LRESULT(0);
         }
         WM_DPICHANGED => {
             let r = &*(lparam.0 as *const RECT);
