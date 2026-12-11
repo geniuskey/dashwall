@@ -110,6 +110,11 @@ fn file() -> PathBuf {
     dir().join("settings.json")
 }
 
+/// 아직 한 번도 설정을 저장하지 않았는지
+pub fn is_first_run() -> bool {
+    !file().exists()
+}
+
 fn load() -> Settings {
     let parsed = std::fs::read_to_string(file())
         .map_err(|e| (e.kind() == std::io::ErrorKind::NotFound, e.to_string()))
@@ -208,21 +213,29 @@ pub fn autostart_enabled() -> bool {
 }
 
 pub fn set_autostart(enable: bool) {
-    unsafe {
-        if enable {
-            let Ok(exe) = std::env::current_exe() else { return };
-            let value: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain(Some(0)).collect();
-            let _ = RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                RUN_KEY,
-                RUN_NAME,
-                REG_SZ.0,
-                Some(value.as_ptr() as *const _),
-                (value.len() * 2) as u32,
-            );
-        } else {
+    if enable {
+        if let Ok(exe) = std::env::current_exe() {
+            set_autostart_path(&exe);
+        }
+    } else {
+        unsafe {
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME);
         }
+    }
+}
+
+/// 로그온할 때 `exe` 를 실행하도록 등록
+pub fn set_autostart_path(exe: &std::path::Path) {
+    let value: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let _ = RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            RUN_NAME,
+            REG_SZ.0,
+            Some(value.as_ptr() as *const _),
+            (value.len() * 2) as u32,
+        );
     }
 }
 

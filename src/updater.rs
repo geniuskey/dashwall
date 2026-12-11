@@ -116,6 +116,34 @@ pub fn startup() -> Startup {
     Startup::Probation
 }
 
+/// 설치 폴더로 옮겨 실행할 때(`install::self_install`): 시험 기간 표식, 되돌릴 이전 exe, 건너뛸 버전을 함께 옮긴다.
+/// 그래야 업데이트 직후 옮겨 간 새 버전이 시작에 실패해도 되돌릴 수 있다.
+pub fn carry_over(target: &Path) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let (Some(from), Some(to), Some(name)) = (exe.parent(), target.parent(), target.file_name()) else { return };
+    move_file(&sibling(&exe, SKIP), &sibling(target, SKIP));
+    // 표식은 설치 폴더의 파일 이름을 따르도록 새로 쓴다 (받은 파일 이름이 DashWall (1).exe 일 수도 있다)
+    let _ = std::fs::remove_file(sibling(target, MARKER));
+    if let Some(p) = read_marker(&exe).filter(|p| p.version == VERSION) {
+        let old = format!("{}.old-carried", name.to_string_lossy());
+        if move_file(&from.join(&p.old), &to.join(&old)) {
+            let _ = std::fs::write(sibling(target, MARKER), Pending { old, ..p }.to_text());
+        }
+        let _ = std::fs::remove_file(sibling(&exe, MARKER));
+    }
+}
+
+fn move_file(src: &Path, dst: &Path) -> bool {
+    if !src.is_file() {
+        return false;
+    }
+    std::fs::rename(src, dst).is_ok()
+        || std::fs::copy(src, dst).is_ok_and(|_| {
+            let _ = std::fs::remove_file(src);
+            true
+        })
+}
+
 /// 시험 기간을 무사히 넘겼다: 업데이트 확정
 pub fn confirm() {
     if !PROBATION_ACTIVE.swap(false, Ordering::SeqCst) {
@@ -341,7 +369,7 @@ fn parse(v: &str) -> Vec<u64> {
     parts.unwrap_or_default()
 }
 
-fn is_newer(candidate: &str, current: &str) -> bool {
+pub fn is_newer(candidate: &str, current: &str) -> bool {
     let (a, b) = (parse(candidate), parse(current));
     !a.is_empty() && a > b
 }

@@ -2,6 +2,7 @@
 
 mod app;
 mod desktop;
+mod install;
 mod log;
 mod login;
 mod settings;
@@ -36,6 +37,11 @@ fn main() {
         }
     }));
 
+    if std::env::args().any(|a| a == install::UNINSTALL_ARG) {
+        install::uninstall();
+        return;
+    }
+
     // 업데이트 후 다시 시작: 이전 프로세스(와 WebView2 프로세스)가 끝날 때까지 기다린다
     let restarted = std::env::args().any(|a| a == app::RESTART_ARG);
     let mutex = unsafe {
@@ -50,7 +56,11 @@ fn main() {
                 let _ = CloseHandle(h);
             }
             tries += 1;
-            if !restarted || tries > 50 {
+            if !restarted {
+                install::activate_running();
+                return;
+            }
+            if tries > 50 {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -69,6 +79,11 @@ fn main() {
         std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
         if restarted { " (업데이트 후 다시 시작)" } else { "" }
     );
+    // 설치 폴더로 복사한 exe 가 (이 프로세스가 끝나길 기다렸다가) 이어서 뜬다
+    if install::self_install() {
+        return;
+    }
+    install::register();
     if let updater::Startup::RolledBack = updater::startup() {
         return; // 되돌린 이전 버전이 (이 프로세스가 끝나길 기다렸다가) 이어서 뜬다
     }

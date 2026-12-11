@@ -16,8 +16,13 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::{desktop, log, login, settings, settings_ui, tray, updater, util, wall, web};
 
-const CLASS: PCWSTR = w!("DashWallMain");
+/// 메인 창 클래스. 다른 DashWall 프로세스가 이 창을 찾아 아래 메시지를 보낸다.
+pub const CLASS: PCWSTR = w!("DashWallMain");
 const WM_COMMAND_LATER: u32 = WM_APP + 2;
+/// 이미 실행 중일 때 또 실행하면: 설정 창을 띄운다
+pub const WM_SHOW_SETTINGS: u32 = WM_APP + 3;
+/// 제거할 때: 배경화면을 되돌리고 끝낸다
+pub const WM_EXIT_APP: u32 = WM_APP + 4;
 const TIMER_REFRESH: usize = 1;
 const TIMER_UPDATE: usize = 2;
 const TIMER_RECOVER: usize = 3;
@@ -398,6 +403,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 WM_RBUTTONUP | WM_CONTEXTMENU => on_menu(hwnd),
                 _ => {}
             }
+            return LRESULT(0);
+        }
+        WM_SHOW_SETTINGS => {
+            settings_ui::show();
+            return LRESULT(0);
+        }
+        WM_EXIT_APP => {
+            log!("제거를 위해 종료");
+            quit(hwnd);
             return LRESULT(0);
         }
         WM_HOTKEY => {
