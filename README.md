@@ -1,6 +1,10 @@
 # DashWall
 
-<img src="assets/dashwall-preview.png" alt="DashWall 아이콘" width="400">
+<p>
+  <img src="assets/dashwall-preview.png" alt="DashWall 아이콘" width="400" align="top">
+  <a href="https://github.com/geniuskey/wallpaper/releases/latest/download/DashWall.exe"><img src="https://img.shields.io/github/v/release/geniuskey/wallpaper?label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&logo=windows&style=for-the-badge&color=0067c0" alt="다운로드" align="top"></a>
+  <a href="https://github.com/geniuskey/wallpaper/releases"><img src="https://img.shields.io/github/downloads/geniuskey/wallpaper/total?style=for-the-badge" alt="다운로드 수" align="top"></a>
+</p>
 
 URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕화면 배경으로 띄워 두는 도구.
 
