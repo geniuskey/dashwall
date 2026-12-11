@@ -24,15 +24,22 @@ input[type=number]{width:130px}
 .hint{color:#666;font-size:12px;margin-top:4px}
 .err{color:#c42b1c;min-height:20px;margin-top:10px}
 .mon{display:flex;gap:10px;align-items:center;margin:6px 0}
-.mon .name{flex:none;width:250px;display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.layout{position:relative;height:190px;margin:4px 0 8px;background:#f0f0f0;border:1px solid #e0e0e0;border-radius:8px}
+.disp{position:absolute;box-sizing:border-box;border:2px solid #9a9a9a;border-radius:4px;background:#fff;color:#555;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;text-align:center;line-height:1.25;font-size:11px;user-select:none}
+.disp b{font-size:26px;font-weight:600;line-height:1.1}
+.disp.on{border-color:#0067c0;background:#e5f1fb;color:#003e73}
+.disp.sel{box-shadow:0 0 0 3px #f9a825}
+.mon .name{flex:none;width:280px;display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mon input[type=text]{flex:1}
 .mon input[type=text]:disabled{background:#f0f0f0;color:#999}
+.mon .sub{display:block;color:#666;font-size:12px;font-weight:400}
+.mon .name span{overflow:hidden;text-overflow:ellipsis}
 .buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
 button{height:32px;padding:0 20px;border-radius:6px;border:1px solid #c8c8c8;background:#fff;font:inherit;cursor:pointer}
 button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
 </style></head><body>
 <h1>DashWall 설정</h1>
-<label class="row" for="url">대시보드 URL</label>
+<label class="row" for="url">기본 URL</label>
 <input type="text" id="url" placeholder="https://dashboard.example.com" spellcheck="false" autocomplete="off">
 <div class="grid">
   <div><label class="row" for="reload">새로고침 주기 (분, 0=안 함)</label><input type="number" id="reload" min="0" max="1440"></div>
@@ -41,6 +48,7 @@ button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
 </div>
 <div class="hint">Ctrl+Alt+D: 배경화면을 잠깐 조작 (Esc 로 복귀)</div>
 <label class="row">모니터별 설정</label>
+<div class="layout" id="layout"></div>
 <div id="mons"></div>
 <label class="check"><input type="checkbox" id="all"> 새로 연결되는 모니터에도 기본 URL 표시</label>
 <label class="check"><input type="checkbox" id="scroll"> 스크롤바 숨기기</label>
@@ -58,7 +66,18 @@ url.value = S.Url; reload.value = S.ReloadMinutes; zoom.value = S.ZoomPercent; i
 all.checked = S.AllMonitors; scroll.checked = S.HideScrollbars; persist.checked = S.PersistSessionCookies;
 auto.checked = S.Autostart; update.checked = S.AutoUpdate; args.value = S.BrowserArguments;
 const known = Object.fromEntries((S.Monitors || []).map(m => [m.Id, m]));
-const rows = S.Detected.map(d => {
+// Windows 디스플레이 설정처럼 모니터 배치를 축소해서 그린다 (좌표는 물리 픽셀, 주 모니터 왼쪽 위가 0,0)
+const box = (() => {
+  const ds = S.Detected;
+  if (!ds.length) { layout.style.display = 'none'; return () => ({}); }
+  const minX = Math.min(...ds.map(d => d.X)), minY = Math.min(...ds.map(d => d.Y));
+  const w = Math.max(...ds.map(d => d.X + d.Width)) - minX, h = Math.max(...ds.map(d => d.Y + d.Height)) - minY;
+  const pad = 14, W = layout.clientWidth - pad * 2, H = layout.clientHeight - pad * 2;
+  const k = Math.min(W / w, H / h), ox = pad + (W - w * k) / 2, oy = pad + (H - h * k) / 2;
+  return d => ({left: ox + (d.X - minX) * k + 'px', top: oy + (d.Y - minY) * k + 'px',
+    width: d.Width * k - 2 + 'px', height: d.Height * k - 2 + 'px'});
+})();
+const rows = S.Detected.map((d, i) => {
   const m = known[d.Id] || {Enabled: d.Primary || S.AllMonitors, Url: ''};
   const row = document.createElement('div');
   row.className = 'mon';
@@ -66,10 +85,29 @@ const rows = S.Detected.map(d => {
     '<input type="text" spellcheck="false" autocomplete="off" placeholder="비우면 기본 URL">';
   const [cb, txt] = row.querySelectorAll('input');
   const name = row.querySelector('span');
-  name.textContent = d.Label; name.title = d.Id;
+  const size = `${d.Width}×${d.Height}`, detail = `${size} · ${d.Scale}% · 위치 (${d.X}, ${d.Y})`;
+  name.textContent = `모니터 ${i + 1}${d.Primary ? ' (주 모니터)' : ''}${d.Name ? ' · ' + d.Name : ''}`;
+  name.insertAdjacentHTML('beforeend', '<span class="sub"></span>');
+  name.lastChild.textContent = detail;
+  name.title = `${d.Id}\n${detail}`;
   cb.checked = m.Enabled; txt.value = m.Url || '';
-  txt.disabled = !cb.checked;
-  cb.onchange = () => { txt.disabled = !cb.checked; };
+
+  const disp = document.createElement('div');
+  disp.className = 'disp';
+  Object.assign(disp.style, box(d));
+  disp.innerHTML = '<b></b><span></span><span></span>';
+  disp.children[0].textContent = i + 1;
+  disp.children[1].textContent = size;
+  disp.children[2].textContent = d.Scale + '%' + (d.Primary ? ' · 주' : '');
+  disp.title = name.title;
+  layout.appendChild(disp);
+
+  const sync = () => { txt.disabled = !cb.checked; disp.classList.toggle('on', cb.checked); };
+  const select = on => disp.classList.toggle('sel', on);
+  cb.onchange = sync; sync();
+  row.onmouseenter = () => select(true); row.onmouseleave = () => select(false);
+  disp.onmouseenter = () => select(true); disp.onmouseleave = () => select(false);
+  disp.onclick = () => { cb.checked = !cb.checked; sync(); if (cb.checked) txt.focus(); };
   mons.appendChild(row);
   return {d, cb, txt};
 });
@@ -123,7 +161,7 @@ pub fn show() {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             (720.0 * scale) as i32,
-            (810.0 * scale) as i32,
+            ((900.0 * scale) as i32).min(GetSystemMetrics(SM_CYMAXIMIZED)),
             None,
             None,
             Some(util::instance()),
@@ -172,15 +210,20 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>) {
 
     let mut data = serde_json::to_value(settings::get()).unwrap_or_default();
     data["Autostart"] = settings::autostart_enabled().into();
+    let names = desktop::friendly_names();
     let detected: Vec<serde_json::Value> = desktop::monitors()
         .iter()
-        .enumerate()
-        .map(|(i, m)| {
-            let primary = if m.primary { " (주 모니터)" } else { "" };
+        .map(|m| {
+            let name = names.iter().find(|(id, _)| *id == m.id).map(|(_, n)| n.as_str()).unwrap_or_default();
             serde_json::json!({
                 "Id": m.id,
                 "Primary": m.primary,
-                "Label": format!("모니터 {}{primary} · {}×{}", i + 1, m.width(), m.height()),
+                "Name": name,
+                "X": m.rect.left,
+                "Y": m.rect.top,
+                "Width": m.width(),
+                "Height": m.height(),
+                "Scale": desktop::scale_percent(m),
             })
         })
         .collect();
