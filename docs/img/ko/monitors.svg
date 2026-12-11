@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" font-family="'Segoe UI Variable Text','Segoe UI','Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',system-ui,-apple-system,Roboto,sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">모니터마다 다른 대시보드</title>
+  <desc id="d">세로 모니터를 포함한 모니터 세 대가 각각 모니터링 그래프, 매출 대시보드, CI 빌드 목록을 띄우고 있다. 모니터마다 Windows 디스플레이 이름과 URL 이 표시되어 있다.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0E1830"/><stop offset="1" stop-color="#0A1222"/></linearGradient>
+    <linearGradient id="bez" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33445A"/><stop offset="1" stop-color="#232F3E"/></linearGradient>
+    <linearGradient id="fa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3AA0FF" stop-opacity=".35"/><stop offset="1" stop-color="#3AA0FF" stop-opacity="0"/></linearGradient>
+    <linearGradient id="fb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34D399" stop-opacity=".3"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></linearGradient>
+    <clipPath id="ca"><rect x="58" y="134" width="234" height="48"/></clipPath>
+    <clipPath id="cb"><rect x="58" y="204" width="234" height="50"/></clipPath>
+  </defs>
+  <style>
+    .scroll{animation:scroll 6s linear infinite}
+    .scroll.slow{animation-duration:9s}
+    @keyframes scroll{to{transform:translateX(-120px)}}
+    .bar{transform-box:fill-box;transform-origin:50% 100%;animation:bar 2.6s ease-in-out infinite alternate}
+    @keyframes bar{to{transform:scaleY(.62)}}
+    .prog{transform-box:fill-box;transform-origin:0 50%;animation:prog 4s linear infinite}
+    @keyframes prog{from{transform:scaleX(.05)}to{transform:scaleX(1)}}
+    .spin{transform-box:fill-box;transform-origin:50% 50%;animation:spin 1.2s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .hl{opacity:0;animation:hl 9s infinite}
+    .h2{animation-delay:3s}.h3{animation-delay:6s}
+    @keyframes hl{0%{opacity:0}5%,30%{opacity:1}36%,100%{opacity:0}}
+    .new{animation:new 9s cubic-bezier(.2,.8,.2,1) infinite}
+    @keyframes new{0%,60%{transform:translateY(-28px);opacity:0}68%,100%{transform:none;opacity:1}}
+    .shift{animation:shift 9s cubic-bezier(.2,.8,.2,1) infinite}
+    @keyframes shift{0%,60%{transform:translateY(-28px)}68%,100%{transform:none}}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+
+  <rect width="960" height="420" rx="20" fill="url(#bg)"/>
+
+  <!-- highlight rings -->
+  <rect class="hl h1" x="34" y="104" width="282" height="174" rx="14" fill="none" stroke="#3AA0FF" stroke-width="2"/>
+  <rect class="hl h2" x="334" y="64" width="342" height="214" rx="14" fill="none" stroke="#3AA0FF" stroke-width="2"/>
+  <rect class="hl h3" x="714" y="28" width="162" height="250" rx="14" fill="none" stroke="#3AA0FF" stroke-width="2"/>
+
+  <!-- stands -->
+  <g fill="#2A3747">
+    <rect x="165" y="272" width="20" height="28"/><rect x="125" y="298" width="100" height="8" rx="4"/>
+    <rect x="495" y="272" width="20" height="28"/><rect x="445" y="298" width="120" height="8" rx="4"/>
+    <rect x="785" y="272" width="20" height="28"/><rect x="745" y="298" width="100" height="8" rx="4"/>
+  </g>
+
+  <!-- M1: monitoring graphs -->
+  <rect x="40" y="110" width="270" height="162" rx="10" fill="url(#bez)"/>
+  <rect x="48" y="118" width="254" height="146" rx="3" fill="#0B1524"/>
+  <rect x="54" y="124" width="242" height="62" rx="4" fill="#12223A"/>
+  <rect x="54" y="194" width="242" height="64" rx="4" fill="#12223A"/>
+  <g clip-path="url(#ca)"><g class="scroll">
+    <path fill="url(#fa)" d="M58 168L78 156L98 162L118 146L138 152L158 140L178 168L198 156L218 162L238 146L258 152L278 140L298 168L318 156L338 162L358 146L378 152L398 140L418 168V182H58Z"/>
+    <path fill="none" stroke="#3AA0FF" stroke-width="2" stroke-linejoin="round" d="M58 168L78 156L98 162L118 146L138 152L158 140L178 168L198 156L218 162L238 146L258 152L278 140L298 168L318 156L338 162L358 146L378 152L398 140L418 168"/>
+  </g></g>
+  <g clip-path="url(#cb)"><g class="scroll slow">
+    <path fill="url(#fb)" d="M58 236L78 228L98 240L118 222L138 230L158 214L178 236L198 228L218 240L238 222L258 230L278 214L298 236L318 228L338 240L358 222L378 230L398 214L418 236V254H58Z"/>
+    <path fill="none" stroke="#34D399" stroke-width="2" stroke-linejoin="round" d="M58 236L78 228L98 240L118 222L138 230L158 214L178 236L198 228L218 240L238 222L258 230L278 214L298 236L318 228L338 240L358 222L378 230L398 214L418 236"/>
+  </g></g>
+
+  <!-- M2: sales KPI -->
+  <rect x="340" y="70" width="330" height="202" rx="10" fill="url(#bez)"/>
+  <rect x="348" y="78" width="314" height="186" rx="3" fill="#0B1524"/>
+  <g fill="#12223A" stroke="#1C3152"><rect x="356" y="86" width="96" height="36" rx="4"/><rect x="458" y="86" width="96" height="36" rx="4"/><rect x="560" y="86" width="94" height="36" rx="4"/></g>
+  <g fill="#8FA3BF" font-size="8.5"><text x="363" y="98">매출</text><text x="465" y="98">주문</text><text x="567" y="98">전환율</text></g>
+  <g fill="#fff" font-size="13" font-weight="600"><text x="363" y="115">$312k</text><text x="465" y="115">8,951</text><text x="567" y="115">3.8%</text></g>
+  <g fill="none" stroke-width="14" transform="rotate(-90 404 194)">
+    <circle cx="404" cy="194" r="40" stroke="#1C3152"/>
+    <circle cx="404" cy="194" r="40" stroke="#3AA0FF" stroke-dasharray="113 251"/>
+    <circle cx="404" cy="194" r="40" stroke="#34D399" stroke-dasharray="70 251" stroke-dashoffset="-115"/>
+    <circle cx="404" cy="194" r="40" stroke="#FFC83D" stroke-dasharray="40 251" stroke-dashoffset="-187"/>
+  </g>
+  <g fill="#3AA0FF">
+    <rect class="bar" x="468" y="190" width="16" height="60" rx="2"/>
+    <rect class="bar" style="animation-delay:-.6s" x="492" y="170" width="16" height="80" rx="2"/>
+    <rect class="bar" style="animation-delay:-1.2s" x="516" y="200" width="16" height="50" rx="2"/>
+    <rect class="bar" style="animation-delay:-1.8s" x="540" y="156" width="16" height="94" rx="2"/>
+    <rect class="bar" style="animation-delay:-.3s" x="564" y="180" width="16" height="70" rx="2"/>
+    <rect class="bar" style="animation-delay:-2.2s" x="588" y="146" width="16" height="104" rx="2" fill="#FFC83D"/>
+    <rect class="bar" style="animation-delay:-1s" x="612" y="166" width="16" height="84" rx="2"/>
+    <rect class="bar" style="animation-delay:-1.5s" x="636" y="186" width="16" height="64" rx="2"/>
+  </g>
+
+  <!-- M3: CI builds, portrait -->
+  <rect x="720" y="34" width="150" height="238" rx="10" fill="url(#bez)"/>
+  <rect x="728" y="42" width="134" height="222" rx="3" fill="#0B1524"/>
+  <rect x="728" y="42" width="134" height="20" fill="#101E33"/>
+  <text x="736" y="56" fill="#CFE0F5" font-size="9.5" font-weight="600">빌드</text>
+  <svg x="728" y="64" width="134" height="198" overflow="hidden">
+    <g class="new">
+      <rect x="6" y="4" width="122" height="22" rx="3" fill="#12223A"/>
+      <circle class="spin" cx="17" cy="15" r="4.5" fill="none" stroke="#FFC83D" stroke-width="2" stroke-dasharray="18 10"/>
+      <rect x="28" y="10" width="56" height="4" rx="2" fill="#5B6F8C"/>
+      <rect x="28" y="17" width="94" height="3" rx="1.5" fill="#1C3152"/>
+      <rect class="prog" x="28" y="17" width="94" height="3" rx="1.5" fill="#FFC83D"/>
+    </g>
+    <g class="shift">
+      <g transform="translate(0 28)"><rect x="6" y="4" width="122" height="22" rx="3" fill="#12223A"/><circle cx="17" cy="15" r="4" fill="#34D399"/><rect x="28" y="10" width="70" height="4" rx="2" fill="#5B6F8C"/><rect x="28" y="17" width="40" height="3" rx="1.5" fill="#2E405C"/></g>
+      <g transform="translate(0 56)"><rect x="6" y="4" width="122" height="22" rx="3" fill="#12223A"/><circle cx="17" cy="15" r="4" fill="#34D399"/><rect x="28" y="10" width="50" height="4" rx="2" fill="#5B6F8C"/><rect x="28" y="17" width="60" height="3" rx="1.5" fill="#2E405C"/></g>
+      <g transform="translate(0 84)"><rect x="6" y="4" width="122" height="22" rx="3" fill="#12223A"/><circle cx="17" cy="15" r="4" fill="#F87171"/><rect x="28" y="10" width="64" height="4" rx="2" fill="#5B6F8C"/><rect x="28" y="17" width="36" height="3" rx="1.5" fill="#2E405C"/></g>
+      <g transform="translate(0 112)"><rect x="6" y="4" width="122" height="22" rx="3" fill="#12223A"/><circle cx="17" cy="15" r="4" fill="#34D399"/><rect x="28" y="10" width="58" height="4" rx="2" fill="#5B6F8C"/><rect x="28" y="17" width="50" height="3" rx="1.5" fill="#2E405C"/></g>
+      <g transform="translate(0 140)"><rect x="6" y="4" width="122" height="22" rx="3" fill="#12223A"/><circle cx="17" cy="15" r="4" fill="#34D399"/><rect x="28" y="10" width="74" height="4" rx="2" fill="#5B6F8C"/><rect x="28" y="17" width="44" height="3" rx="1.5" fill="#2E405C"/></g>
+      <g transform="translate(0 168)"><rect x="6" y="4" width="122" height="22" rx="3" fill="#12223A"/><circle cx="17" cy="15" r="4" fill="#34D399"/><rect x="28" y="10" width="54" height="4" rx="2" fill="#5B6F8C"/><rect x="28" y="17" width="66" height="3" rx="1.5" fill="#2E405C"/></g>
+    </g>
+  </svg>
+
+  <!-- labels -->
+  <g font-size="12.5" text-anchor="middle">
+    <rect x="80" y="326" width="190" height="28" rx="14" fill="#13233A" stroke="#22375A"/>
+    <text x="175" y="344.5" fill="#E5EDF7" font-family="Consolas,'SF Mono',monospace">ops.corp/metrics</text>
+    <text x="175" y="378" fill="#6B7E99" font-size="11.5">\\.\DISPLAY2 · 1920×1080</text>
+
+    <rect x="400" y="326" width="210" height="28" rx="14" fill="#13233A" stroke="#22375A"/>
+    <text x="505" y="344.5" fill="#E5EDF7" font-family="Consolas,'SF Mono',monospace">kpi.corp/sales</text>
+    <text x="505" y="378" fill="#6B7E99" font-size="11.5">\\.\DISPLAY1 · 주 모니터 · 기본 URL</text>
+
+    <rect x="700" y="326" width="190" height="28" rx="14" fill="#13233A" stroke="#22375A"/>
+    <text x="795" y="344.5" fill="#E5EDF7" font-family="Consolas,'SF Mono',monospace">ci.corp/builds</text>
+    <text x="795" y="378" fill="#6B7E99" font-size="11.5">\\.\DISPLAY3 · 세로 · 125%</text>
+  </g>
+</svg>

@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 610" width="960" height="610" font-family="'Segoe UI Variable Text','Segoe UI','Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',system-ui,-apple-system,Roboto,sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">DashWall 이 실시간 대시보드를 Windows 바탕화면 배경으로 띄운 모습</title>
+  <desc id="d">바탕화면 아이콘 뒤에 운영 대시보드가 표시되어 있다. 마우스로 아이콘을 더블클릭하면 평소처럼 동작하고, 트레이의 DashWall 아이콘에 올리면 상태가 보인다.</desc>
+  <defs>
+    <linearGradient id="scr" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3AA0FF"/><stop offset="1" stop-color="#0B5CC4"/>
+    </linearGradient>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3AA0FF" stop-opacity=".35"/><stop offset="1" stop-color="#3AA0FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bezel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#33445A"/><stop offset="1" stop-color="#232F3E"/>
+    </linearGradient>
+    <linearGradient id="web" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34D399"/><stop offset="1" stop-color="#3AA0FF"/>
+    </linearGradient>
+    <radialGradient id="floor" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#000" stop-opacity=".45"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="screen"><rect x="60" y="40" width="840" height="472" rx="6"/></clipPath>
+    <clipPath id="plot"><rect x="176" y="208" width="418" height="236"/></clipPath>
+    <symbol id="dw" viewBox="0 0 64 64">
+      <rect x="2" y="6.4" width="60" height="43.5" rx="6.4" fill="#46596E"/>
+      <rect x="26.9" y="49" width="10.2" height="7" fill="#46596E"/>
+      <rect x="15.4" y="55" width="33.3" height="5.8" rx="2.5" fill="#46596E"/>
+      <rect x="6.4" y="10.9" width="51.2" height="34.5" rx="2.5" fill="url(#scr)"/>
+      <g fill="#fff"><rect x="11.5" y="32" width="7" height="8.3"/><rect x="21.8" y="24.3" width="7" height="16"/><rect x="32" y="28.2" width="7" height="12.1"/><rect x="42.2" y="17.3" width="7" height="23"/></g>
+      <circle cx="53.4" cy="16" r="2.3" fill="#FFC83D"/>
+    </symbol>
+  </defs>
+  <style>
+    .scroll{animation:scroll 14s linear infinite}
+    @keyframes scroll{to{transform:translateX(-420px)}}
+    .bar{transform-box:fill-box;transform-origin:50% 100%;animation:bar 3s ease-in-out infinite alternate}
+    @keyframes bar{from{transform:scaleY(1)}to{transform:scaleY(.72)}}
+    .live{animation:blink 1.6s ease-in-out infinite}
+    @keyframes blink{50%{opacity:.25}}
+    .warn{animation:blink 1.1s ease-in-out infinite}
+    .v1{animation:v1 6s steps(1) infinite}.v2{animation:v2 6s steps(1) infinite}
+    @keyframes v1{0%{opacity:1}50%{opacity:0}}
+    @keyframes v2{0%{opacity:0}50%{opacity:1}}
+    .cursor{animation:cur 10s cubic-bezier(.45,.05,.3,1) infinite}
+    @keyframes cur{
+      0%,8%{transform:translate(640px,330px)}
+      28%,40%{transform:translate(104px,150px)}
+      58%,82%{transform:translate(784px,489px)}
+      97%,100%{transform:translate(640px,330px)}}
+    .sel{opacity:0;animation:sel 10s infinite}
+    @keyframes sel{0%,30%{opacity:0}31%,74%{opacity:1}77%,100%{opacity:0}}
+    .rip{transform-box:fill-box;transform-origin:50% 50%;opacity:0}
+    .r1{animation:r1 10s ease-out infinite}.r2{animation:r2 10s ease-out infinite}
+    @keyframes r1{0%,30%{opacity:0;transform:scale(.3)}30.5%{opacity:.9;transform:scale(.3)}35%,100%{opacity:0;transform:scale(1.8)}}
+    @keyframes r2{0%,34%{opacity:0;transform:scale(.3)}34.5%{opacity:.9;transform:scale(.3)}39%,100%{opacity:0;transform:scale(1.8)}}
+    .tip{opacity:0;animation:tip 10s infinite}
+    @keyframes tip{0%,60%{opacity:0;transform:translateY(6px)}63%,82%{opacity:1;transform:none}85%,100%{opacity:0}}
+    .lbl{paint-order:stroke;stroke:rgba(0,0,0,.65);stroke-width:3px;stroke-linejoin:round}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important}.cursor,.tip{display:none}}
+  </style>
+
+  <!-- monitor -->
+  <ellipse cx="480" cy="594" rx="300" ry="14" fill="url(#floor)"/>
+  <rect x="440" y="530" width="80" height="42" fill="#2A3747"/>
+  <rect x="340" y="568" width="280" height="18" rx="9" fill="#33445A"/>
+  <rect x="40" y="20" width="880" height="512" rx="22" fill="url(#bezel)"/>
+  <rect x="40.5" y="20.5" width="879" height="511" rx="21.5" fill="none" stroke="#fff" stroke-opacity=".08"/>
+
+  <g clip-path="url(#screen)">
+    <!-- dashboard (the wallpaper) -->
+    <rect x="60" y="40" width="840" height="472" fill="#0B1524"/>
+    <rect x="60" y="40" width="840" height="42" fill="#101E33"/>
+    <use href="#dw" x="168" y="49" width="24" height="24"/>
+    <text x="200" y="67" fill="#fff" font-size="15" font-weight="600">운영 현황</text>
+    <text x="772" y="66" fill="#7D8EA6" font-size="12" text-anchor="end">30분마다 새로고침</text>
+    <rect x="786" y="50" width="98" height="22" rx="11" fill="#34D399" fill-opacity=".12"/>
+    <circle class="live" cx="802" cy="61" r="4" fill="#34D399"/>
+    <text x="814" y="65.5" fill="#6EE7B7" font-size="11" font-weight="600" letter-spacing=".08em">LIVE</text>
+
+    <g font-size="11">
+      <rect x="160" y="92" width="172" height="70" rx="8" fill="#12223A" stroke="#1C3152"/>
+      <text x="174" y="114" fill="#8FA3BF">분당 요청</text>
+      <text x="174" y="145" fill="#fff" font-size="22" font-weight="600">12,480</text>
+      <text x="318" y="145" fill="#34D399" font-size="12" text-anchor="end">▲ 4.2%</text>
+
+      <rect x="342" y="92" width="172" height="70" rx="8" fill="#12223A" stroke="#1C3152"/>
+      <text x="356" y="114" fill="#8FA3BF">p95 응답 시간</text>
+      <text x="356" y="145" fill="#fff" font-size="22" font-weight="600">184 ms</text>
+      <text x="500" y="145" fill="#34D399" font-size="12" text-anchor="end">▼ 12 ms</text>
+
+      <rect x="524" y="92" width="172" height="70" rx="8" fill="#12223A" stroke="#1C3152"/>
+      <text x="538" y="114" fill="#8FA3BF">오류율</text>
+      <text x="538" y="145" fill="#fff" font-size="22" font-weight="600">0.03%</text>
+      <text x="682" y="145" fill="#8FA3BF" font-size="12" text-anchor="end">SLO 0.1%</text>
+
+      <rect x="706" y="92" width="172" height="70" rx="8" fill="#12223A" stroke="#1C3152"/>
+      <text x="720" y="114" fill="#8FA3BF">접속자</text>
+      <text class="v1" x="720" y="145" fill="#fff" font-size="22" font-weight="600">3,912</text>
+      <text class="v2" x="720" y="145" fill="#fff" font-size="22" font-weight="600">3,947</text>
+      <text x="864" y="145" fill="#34D399" font-size="12" text-anchor="end">▲ 35</text>
+    </g>
+
+    <!-- throughput chart -->
+    <rect x="160" y="174" width="450" height="282" rx="8" fill="#12223A" stroke="#1C3152"/>
+    <text x="176" y="198" fill="#CFE0F5" font-size="13" font-weight="600">처리량 · req/s</text>
+    <text x="594" y="198" fill="#7D8EA6" font-size="11" text-anchor="end">최근 24시간</text>
+    <g stroke="#1C3152"><path d="M176 250H594M176 300H594M176 350H594M176 400H594"/></g>
+    <path d="M176 444H594" stroke="#2B4468"/>
+    <g clip-path="url(#plot)">
+      <g class="scroll">
+        <path fill="url(#area)" d="M176 380L211 352L246 366L281 322L316 338L351 296L386 312L421 270L456 292L491 258L526 300L561 346L596 380L631 352L666 366L701 322L736 338L771 296L806 312L841 270L876 292L911 258L946 300L981 346L1016 380L1016 444L176 444Z"/>
+        <path fill="none" stroke="#3AA0FF" stroke-width="2.5" stroke-linejoin="round" d="M176 380L211 352L246 366L281 322L316 338L351 296L386 312L421 270L456 292L491 258L526 300L561 346L596 380L631 352L666 366L701 322L736 338L771 296L806 312L841 270L876 292L911 258L946 300L981 346L1016 380"/>
+      </g>
+    </g>
+
+    <!-- health + deploys -->
+    <rect x="622" y="174" width="256" height="282" rx="8" fill="#12223A" stroke="#1C3152"/>
+    <text x="638" y="198" fill="#CFE0F5" font-size="13" font-weight="600">서비스 상태</text>
+    <g font-size="12">
+      <circle cx="644" cy="220" r="4" fill="#34D399"/><text x="656" y="224" fill="#CFD8E3">api-gateway</text><text x="862" y="224" fill="#8FA3BF" text-anchor="end">99.99%</text>
+      <circle cx="644" cy="244" r="4" fill="#34D399"/><text x="656" y="248" fill="#CFD8E3">auth-sso</text><text x="862" y="248" fill="#8FA3BF" text-anchor="end">100%</text>
+      <circle cx="644" cy="268" r="4" fill="#34D399"/><text x="656" y="272" fill="#CFD8E3">billing</text><text x="862" y="272" fill="#8FA3BF" text-anchor="end">99.95%</text>
+      <circle class="warn" cx="644" cy="292" r="4" fill="#FFC83D"/><text x="656" y="296" fill="#CFD8E3">search</text><text x="862" y="296" fill="#FFC83D" text-anchor="end">97.20%</text>
+      <circle cx="644" cy="316" r="4" fill="#34D399"/><text x="656" y="320" fill="#CFD8E3">reports</text><text x="862" y="320" fill="#8FA3BF" text-anchor="end">99.98%</text>
+    </g>
+    <path d="M638 336H862" stroke="#1C3152"/>
+    <text x="638" y="358" fill="#CFE0F5" font-size="12" font-weight="600">일별 배포</text>
+    <g fill="#3AA0FF">
+      <rect class="bar" x="638" y="406" width="22" height="40" rx="3"/>
+      <rect class="bar" style="animation-duration:2.6s;animation-delay:-1s" x="672" y="384" width="22" height="62" rx="3"/>
+      <rect class="bar" style="animation-duration:3.4s;animation-delay:-.4s" x="706" y="412" width="22" height="34" rx="3"/>
+      <rect class="bar" style="animation-duration:2.8s;animation-delay:-2s" x="740" y="376" width="22" height="70" rx="3"/>
+      <rect class="bar" style="animation-duration:3.6s;animation-delay:-1.5s" x="774" y="394" width="22" height="52" rx="3"/>
+      <rect class="bar" style="animation-duration:2.4s;animation-delay:-.7s" x="808" y="366" width="22" height="80" rx="3"/>
+      <rect class="bar" style="animation-duration:3.1s;animation-delay:-2.4s" x="842" y="388" width="22" height="58" rx="3" fill="#FFC83D"/>
+    </g>
+
+    <!-- desktop icons, on top of the dashboard -->
+    <rect class="sel" x="70" y="124" width="72" height="62" rx="4" fill="#fff" fill-opacity=".16" stroke="#fff" stroke-opacity=".4"/>
+    <g font-size="11" fill="#fff" text-anchor="middle">
+      <rect x="93" y="50" width="26" height="4" rx="1.5" fill="#E6ECF3"/>
+      <path d="M95 56h22l-2.4 27h-17.2z" fill="#C3CEDB"/>
+      <path d="M101 61v18M106 61v18M111 61v18" stroke="#93A3B8" stroke-width="1.6"/>
+      <text class="lbl" x="106" y="100">휴지통</text>
+
+      <path d="M88 137v-3a3 3 0 0 1 3-3h10l4 4h16a3 3 0 0 1 3 3v2z" fill="#E0A33A"/>
+      <rect x="88" y="139" width="36" height="25" rx="3" fill="#FFC83D"/>
+      <text class="lbl" x="106" y="180">프로젝트</text>
+
+      <rect x="93" y="208" width="26" height="34" rx="3" fill="#fff"/>
+      <path d="M97 217h18M97 223h18M97 229h18M97 235h18M103 213v26M109 213v26" stroke="#1E9E5A" stroke-width="1.3"/>
+      <text class="lbl" x="106" y="258">report.csv</text>
+
+      <rect x="93" y="286" width="26" height="34" rx="3" fill="#fff"/>
+      <path d="M98 296h16M98 302h16M98 308h12" stroke="#9AA7B8" stroke-width="1.6"/>
+      <text class="lbl" x="106" y="336">notes.txt</text>
+    </g>
+    <circle class="rip r1" cx="106" cy="152" r="16" fill="none" stroke="#fff" stroke-width="2"/>
+    <circle class="rip r2" cx="106" cy="152" r="16" fill="none" stroke="#fff" stroke-width="2"/>
+
+    <!-- taskbar -->
+    <rect x="60" y="472" width="840" height="40" fill="#0A0F18" fill-opacity=".94"/>
+    <path d="M60 472.5H900" stroke="#fff" stroke-opacity=".08"/>
+    <g fill="#3AA0FF"><rect x="406" y="482" width="9" height="9" rx="1"/><rect x="417" y="482" width="9" height="9" rx="1"/><rect x="406" y="493" width="9" height="9" rx="1"/><rect x="417" y="493" width="9" height="9" rx="1"/></g>
+    <circle cx="447" cy="491" r="6" fill="none" stroke="#CFD8E3" stroke-width="2"/><path d="M451.5 495.5l5 5" stroke="#CFD8E3" stroke-width="2" stroke-linecap="round"/>
+    <path d="M470 486v-2a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v1z" fill="#E0A33A"/><rect x="470" y="487" width="20" height="14" rx="2" fill="#FFC83D"/>
+    <circle cx="512" cy="492" r="9" fill="url(#web)"/><circle cx="512" cy="492" r="3.5" fill="#0A0F18"/>
+    <rect x="534" y="483" width="20" height="18" rx="3" fill="#1F2937" stroke="#4B5563"/><text x="538" y="496" fill="#9CA3AF" font-size="9" font-family="Consolas,monospace">&gt;_</text>
+    <path d="M748 494l5-5 5 5" fill="none" stroke="#CFD8E3" stroke-width="1.6"/>
+    <use href="#dw" x="774" y="481" width="20" height="20"/>
+    <path d="M806 490a10 10 0 0 1 14 0M809 493.5a5.5 5.5 0 0 1 8 0" fill="none" stroke="#CFD8E3" stroke-width="1.6" stroke-linecap="round"/><circle cx="813" cy="497" r="1.6" fill="#CFD8E3"/>
+    <text x="886" y="489" fill="#fff" font-size="11" text-anchor="end">09:41</text>
+    <text x="886" y="503" fill="#9AA7B8" font-size="10" text-anchor="end">2026-12-11</text>
+
+    <!-- tray tooltip -->
+    <g class="tip">
+      <rect x="690" y="432" width="180" height="32" rx="6" fill="#1F2937" stroke="#374151"/>
+      <circle cx="706" cy="448" r="4" fill="#34D399"/>
+      <text x="717" y="452" fill="#E5E7EB" font-size="12">DashWall · 표시 중</text>
+    </g>
+  </g>
+
+  <!-- cursor -->
+  <g class="cursor">
+    <path d="M0 0v19l4.6-4.2 3.2 7.2 3.4-1.5-3.1-7H14z" fill="#fff" stroke="#111" stroke-width="1.2" stroke-linejoin="round"/>
+  </g>
+</svg>

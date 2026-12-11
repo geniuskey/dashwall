@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" width="960" height="460" font-family="'Segoe UI Variable Text','Segoe UI','Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',system-ui,-apple-system,Roboto,sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Ctrl+Alt+D 로 여는 배경화면 조작 모드</title>
+  <desc id="d">Ctrl+Alt+D 를 누르면 대시보드가 아이콘 앞으로 와서 클릭할 수 있다. 필터를 1일에서 7일로 바꾸고 Esc 를 누르면, 바뀐 필터 그대로 아이콘 뒤로 돌아간다.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0E1830"/><stop offset="1" stop-color="#0A1222"/></linearGradient>
+    <filter id="blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="10"/></filter>
+    <clipPath id="scr"><rect x="30" y="30" width="650" height="400" rx="10"/></clipPath>
+  </defs>
+  <style>
+    .on{opacity:0;animation:on 12s infinite}
+    @keyframes on{0%,17%{opacity:0}20%,60%{opacity:1}63%,100%{opacity:0}}
+    .off{animation:off 12s infinite}
+    @keyframes off{0%,17%{opacity:1}20%,60%{opacity:0}63%,100%{opacity:1}}
+    .A{animation:A 12s infinite}
+    @keyframes A{0%,33%{opacity:1}35%,95%{opacity:0}99%,100%{opacity:1}}
+    .B{opacity:0;animation:B 12s infinite}
+    @keyframes B{0%,33%{opacity:0}35%,95%{opacity:1}99%,100%{opacity:0}}
+    .g{transform-box:fill-box;transform-origin:50% 100%;animation:g 12s cubic-bezier(.2,.8,.2,1) infinite}
+    @keyframes g{0%,34%{transform:scaleY(.25)}44%,100%{transform:scaleY(1)}}
+    .key{animation:12s infinite}
+    .k1{animation-name:k1}.k2{animation-name:k2}.k3{animation-name:k3}.k4{animation-name:k4}
+    @keyframes k1{0%,11%,17.5%,100%{transform:none}12%,17%{transform:translateY(3px)}}
+    @keyframes k2{0%,12%,17.5%,100%{transform:none}13%,17%{transform:translateY(3px)}}
+    @keyframes k3{0%,14%,17.5%,100%{transform:none}15%,17%{transform:translateY(3px)}}
+    @keyframes k4{0%,58%,62%,100%{transform:none}59%,61.5%{transform:translateY(3px)}}
+    .cap{animation:12s infinite}
+    .c1,.c2,.c3{animation-name:kc1}.c4{animation-name:kc4}
+    @keyframes kc1{0%,11%,17.5%,100%{fill:#1A2A44}12%,17%{fill:#2563EB}}
+    @keyframes kc4{0%,58%,62%,100%{fill:#1A2A44}59%,61.5%{fill:#2563EB}}
+    .cursor{animation:cur 12s cubic-bezier(.45,.05,.3,1) infinite}
+    @keyframes cur{0%,21%{transform:translate(400px,300px)}30%,36%{transform:translate(566px,55px)}48%,100%{transform:translate(430px,290px)}}
+    .rip{transform-box:fill-box;transform-origin:50% 50%;opacity:0;animation:rip 12s ease-out infinite}
+    @keyframes rip{0%,32%{opacity:0;transform:scale(.3)}32.5%{opacity:.9;transform:scale(.3)}37%,100%{opacity:0;transform:scale(1.8)}}
+    .kept{opacity:0;animation:kept 12s infinite}
+    @keyframes kept{0%,63%{opacity:0}66%,92%{opacity:1}95%,100%{opacity:0}}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important}.cursor{display:none}}
+  </style>
+
+  <rect width="960" height="460" rx="20" fill="url(#bg)"/>
+
+  <!-- glow in interactive mode -->
+  <rect class="on" x="30" y="30" width="650" height="400" rx="10" fill="none" stroke="#3AA0FF" stroke-width="8" filter="url(#blur)"/>
+
+  <g clip-path="url(#scr)">
+    <rect x="30" y="30" width="650" height="400" fill="#0B1524"/>
+    <rect x="30" y="30" width="650" height="46" fill="#101E33"/>
+    <text x="130" y="59" fill="#fff" font-size="15" font-weight="600">매출 현황</text>
+
+    <!-- filter chips -->
+    <g font-size="11.5" text-anchor="middle" font-weight="600">
+      <g class="A">
+        <rect x="486" y="42" width="52" height="22" rx="11" fill="#3AA0FF"/><text x="512" y="57" fill="#fff">1일</text>
+        <rect x="544" y="42" width="60" height="22" rx="11" fill="none" stroke="#2B4468"/><text x="574" y="57" fill="#8FA3BF">7일</text>
+      </g>
+      <g class="B">
+        <rect x="486" y="42" width="52" height="22" rx="11" fill="none" stroke="#2B4468"/><text x="512" y="57" fill="#8FA3BF">1일</text>
+        <rect x="544" y="42" width="60" height="22" rx="11" fill="#3AA0FF"/><text x="574" y="57" fill="#fff">7일</text>
+      </g>
+      <rect x="610" y="42" width="62" height="22" rx="11" fill="none" stroke="#2B4468"/><text x="641" y="57" fill="#8FA3BF">30일</text>
+    </g>
+
+    <!-- KPIs -->
+    <text x="130" y="104" fill="#8FA3BF" font-size="12">매출</text>
+    <text x="330" y="104" fill="#8FA3BF" font-size="12">주문</text>
+    <g fill="#fff" font-size="26" font-weight="600">
+      <g class="A"><text x="130" y="136">$48.2k</text><text x="330" y="136">1,204</text></g>
+      <g class="B"><text x="130" y="136">$312k</text><text x="330" y="136">8,951</text></g>
+    </g>
+
+    <!-- chart -->
+    <rect x="120" y="156" width="548" height="260" rx="8" fill="#12223A" stroke="#1C3152"/>
+    <g stroke="#1C3152"><path d="M136 220H652M136 280H652M136 340H652"/></g>
+    <path d="M136 400H652" stroke="#2B4468"/>
+    <g class="A" fill="#3AA0FF">
+      <rect x="144" y="320" width="28" height="80" rx="3"/><rect x="186" y="280" width="28" height="120" rx="3"/><rect x="228" y="340" width="28" height="60" rx="3"/><rect x="270" y="260" width="28" height="140" rx="3"/>
+      <rect x="312" y="300" width="28" height="100" rx="3"/><rect x="354" y="310" width="28" height="90" rx="3"/><rect x="396" y="240" width="28" height="160" rx="3"/><rect x="438" y="290" width="28" height="110" rx="3"/>
+      <rect x="480" y="330" width="28" height="70" rx="3"/><rect x="522" y="270" width="28" height="130" rx="3"/><rect x="564" y="250" width="28" height="150" rx="3"/><rect x="606" y="300" width="28" height="100" rx="3"/>
+    </g>
+    <g class="B" fill="#34D399">
+      <rect class="g" x="144" y="250" width="28" height="150" rx="3"/><rect class="g" x="186" y="230" width="28" height="170" rx="3"/><rect class="g" x="228" y="210" width="28" height="190" rx="3"/><rect class="g" x="270" y="240" width="28" height="160" rx="3"/>
+      <rect class="g" x="312" y="200" width="28" height="200" rx="3"/><rect class="g" x="354" y="190" width="28" height="210" rx="3"/><rect class="g" x="396" y="220" width="28" height="180" rx="3"/><rect class="g" x="438" y="184" width="28" height="216" rx="3"/>
+      <rect class="g" x="480" y="200" width="28" height="200" rx="3"/><rect class="g" x="522" y="180" width="28" height="220" rx="3"/><rect class="g" x="564" y="190" width="28" height="210" rx="3"/><rect class="g" x="606" y="176" width="28" height="224" rx="3" fill="#FFC83D"/>
+    </g>
+
+    <!-- desktop icons: in front only in wallpaper mode -->
+    <g class="off">
+      <rect x="62" y="44" width="26" height="4" rx="1.5" fill="#E6ECF3"/>
+      <path d="M64 50h22l-2.4 26h-17.2z" fill="#C3CEDB"/>
+      <path d="M62 126v-3a3 3 0 0 1 3-3h9l4 4h7a3 3 0 0 1 3 3v2z" fill="#E0A33A"/>
+      <rect x="62" y="128" width="26" height="22" rx="3" fill="#FFC83D"/>
+      <rect x="62" y="196" width="26" height="32" rx="3" fill="#fff"/>
+      <path d="M67 206h16M67 212h16M67 218h11" stroke="#9AA7B8" stroke-width="1.6"/>
+      <g fill="#fff" font-size="10.5" text-anchor="middle" style="paint-order:stroke;stroke:rgba(0,0,0,.65);stroke-width:3px">
+        <text x="75" y="94">휴지통</text><text x="75" y="166">프로젝트</text><text x="75" y="244">notes.txt</text>
+      </g>
+    </g>
+    <circle class="rip" cx="574" cy="53" r="16" fill="none" stroke="#fff" stroke-width="2"/>
+  </g>
+  <rect x="30.5" y="30.5" width="649" height="399" rx="10" fill="none" stroke="#22375A"/>
+  <rect class="on" x="30" y="30" width="650" height="400" rx="10" fill="none" stroke="#3AA0FF" stroke-width="2.5"/>
+
+  <!-- right column -->
+  <g font-size="11" font-weight="700" fill="#6B7E99" letter-spacing=".08em"><text x="712" y="62">조작 시작</text><text x="712" y="206">복귀</text></g>
+  <g font-size="14" font-weight="700" fill="#E5EDF7" text-anchor="middle">
+    <rect x="712" y="80" width="62" height="44" rx="8" fill="#0A1222"/>
+    <g class="key k1"><rect class="cap c1" x="712" y="76" width="62" height="44" rx="8" fill="#1A2A44" stroke="#2E4468"/><text x="743" y="103">Ctrl</text></g>
+    <text x="785" y="103" fill="#6B7E99" font-weight="400">+</text>
+    <rect x="796" y="80" width="54" height="44" rx="8" fill="#0A1222"/>
+    <g class="key k2"><rect class="cap c2" x="796" y="76" width="54" height="44" rx="8" fill="#1A2A44" stroke="#2E4468"/><text x="823" y="103">Alt</text></g>
+    <text x="861" y="103" fill="#6B7E99" font-weight="400">+</text>
+    <rect x="872" y="80" width="48" height="44" rx="8" fill="#0A1222"/>
+    <g class="key k3"><rect class="cap c3" x="872" y="76" width="48" height="44" rx="8" fill="#1A2A44" stroke="#2E4468"/><text x="896" y="103">D</text></g>
+    <rect x="712" y="224" width="62" height="44" rx="8" fill="#0A1222"/>
+    <g class="key k4"><rect class="cap c4" x="712" y="220" width="62" height="44" rx="8" fill="#1A2A44" stroke="#2E4468"/><text x="743" y="247">Esc</text></g>
+  </g>
+  <g fill="#9FB1C9" font-size="12.5">
+    <text x="712" y="150">대시보드가 맨 앞으로 와서</text>
+    <text x="712" y="168">클릭·스크롤·입력을 받습니다.</text>
+    <text x="790" y="240">Esc, 단축키 한 번 더,</text>
+    <text x="790" y="258">다른 창 클릭, 또는</text>
+    <text x="712" y="290">입력 없이 60초 (설정에서 변경)</text>
+  </g>
+
+  <!-- status -->
+  <g font-size="12.5" font-weight="600">
+    <g class="off"><rect x="712" y="324" width="210" height="34" rx="17" fill="#1A2537" stroke="#2E405C"/><circle cx="732" cy="341" r="5" fill="#8FA3BF"/><text x="745" y="345.5" fill="#C7D3E3">배경화면 · 클릭 통과</text></g>
+    <g class="on"><rect x="712" y="324" width="210" height="34" rx="17" fill="#0B3A75" stroke="#3AA0FF"/><circle cx="732" cy="341" r="5" fill="#3AA0FF"/><text x="745" y="345.5" fill="#D6EBFF">배경화면 조작 모드</text></g>
+  </g>
+  <text class="kept" x="712" y="390" fill="#6EE7B7" font-size="12.5">✓ 7일 필터가 그대로 유지됨</text>
+
+  <g class="cursor">
+    <path d="M0 0v19l4.6-4.2 3.2 7.2 3.4-1.5-3.1-7H14z" fill="#fff" stroke="#111" stroke-width="1.2" stroke-linejoin="round"/>
+  </g>
+</svg>
