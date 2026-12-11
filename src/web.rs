@@ -214,6 +214,17 @@ pub fn on_navigation_completed(
 }
 
 /// WebView2 프로세스(브라우저·렌더러 등)가 죽거나 응답하지 않을 때
+/// 문서의 DOM 이 다 만들어지면 (이미지 등 하위 리소스를 기다리지 않는다). 런타임이 오래돼 못 붙이면 false.
+pub fn on_dom_content_loaded(webview: &ICoreWebView2, mut f: impl FnMut() + 'static) -> bool {
+    let Ok(wv2) = webview.cast::<ICoreWebView2_2>() else { return false };
+    let handler = DOMContentLoadedEventHandler::create(Box::new(move |_, _| {
+        f();
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe { wv2.add_DOMContentLoaded(&handler, &mut token) }.is_ok()
+}
+
 pub fn on_process_failed(webview: &ICoreWebView2, mut f: impl FnMut(COREWEBVIEW2_PROCESS_FAILED_KIND) + 'static) {
     let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {

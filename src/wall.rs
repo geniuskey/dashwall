@@ -85,6 +85,9 @@ struct Wall {
     url: String,
     controller: Option<ICoreWebView2Controller>,
     webview: Option<ICoreWebView2>,
+    /// 처음 페이지 내용이 준비돼 창을 보여 줬다. 그 전에는 창을 숨겨 둬서, WebView2 를 만들고 페이지를
+    /// 받는 동안 검은 화면 대신 원래 Windows 배경화면이 보인다.
+    shown: bool,
     /// 가려져 있어서 WebView2 를 숨기고 멈춰 둔 상태
     hidden: bool,
     /// 숨겨 둔 사이에 새로고침할 때가 됐다 (다시 보일 때 새로고침)
@@ -194,7 +197,8 @@ fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
             CLASS,
             PCWSTR::null(),
             // WS_DISABLED: 이 창과 자식(WebView2)은 마우스/키보드 입력을 받지 않는다
-            WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_CLIPCHILDREN,
+            // WS_VISIBLE 은 없다: 페이지 내용이 준비되면 show 에서 보여 준다
+            WS_CHILD | WS_DISABLED | WS_CLIPCHILDREN,
             x,
             y,
             rect.right - rect.left,
@@ -218,6 +222,7 @@ fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
             url: url.clone(),
             controller: None,
             webview: None,
+            shown: false,
             hidden: false,
             stale: false,
             state: State::Loading,
@@ -262,6 +267,7 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: S
             web::navigate(&wv_for_popup, &uri);
         }
     });
+    web::on_dom_content_loaded(&webview, move || show(hwnd));
     web::on_navigation_completed(&webview, move |ok, error, http| on_navigation_completed(hwnd, ok, error, http));
     web::on_process_failed(&webview, |kind| {
         log!("WebView2 ProcessFailed (kind {})", kind.0);
@@ -296,12 +302,28 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: S
     }
 }
 
+/// 숨겨 두고 만든 배경화면 창을 처음 한 번 보여 준다 (DOMContentLoaded, 없으면 NavigationCompleted)
+fn show(hwnd: HWND) {
+    let first = WALLS.with(|w| {
+        let mut w = w.borrow_mut();
+        let x = w.iter_mut().find(|x| x.hwnd == hwnd)?;
+        Some(!std::mem::replace(&mut x.shown, true))
+    });
+    if first == Some(true) {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+    }
+}
+
 fn on_navigation_completed(hwnd: HWND, ok: bool, error: COREWEBVIEW2_WEB_ERROR_STATUS, http: i32) {
     if !ok {
         // 다른 주소로 이동하느라 취소된 것은 실패가 아니다
         if error == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
             return;
         }
+        // 오류 페이지라도 보여 준다 (아무것도 안 바뀌면 프로그램이 안 도는 줄 안다)
+        show(hwnd);
         // 부팅 직후 네트워크/VPN 이 아직 안 붙은 경우 등: 잠시 후 재시도
         log!("페이지를 열지 못함 ({}), 30초 뒤 재시도", describe(error, http));
         unsafe {
@@ -314,6 +336,7 @@ fn on_navigation_completed(hwnd: HWND, ok: bool, error: COREWEBVIEW2_WEB_ERROR_S
         app::refresh_status();
         return;
     }
+    show(hwnd);
     unsafe {
         let _ = KillTimer(Some(hwnd), TIMER_LOGIN_CHECK);
     }
@@ -430,7 +453,10 @@ pub fn cached_shot(rect: &RECT) -> Option<Rc<Vec<u8>>> {
 /// 배경화면이 없거나, 아직 만드는 중이거나, 가려져서 멈춰 둔 상태면 바로 None.
 pub fn capture(rect: &RECT, done: impl FnOnce(Option<Rc<Vec<u8>>>) + 'static) {
     let wall = WALLS.with(|w| {
-        w.borrow().iter().find(|x| x.rect == *rect && !x.hidden).and_then(|x| Some((x.hwnd, x.webview.clone()?)))
+        w.borrow()
+            .iter()
+            .find(|x| x.rect == *rect && x.shown && !x.hidden)
+            .and_then(|x| Some((x.hwnd, x.webview.clone()?)))
     });
     match wall {
         Some((hwnd, wv)) => shoot(hwnd, &wv, done),
@@ -463,7 +489,7 @@ fn refresh_shots() {
     let due: Vec<(HWND, ICoreWebView2)> = WALLS.with(|w| {
         w.borrow()
             .iter()
-            .filter(|x| !x.hidden && x.state != State::Loading)
+            .filter(|x| x.shown && !x.hidden && x.state != State::Loading)
             .filter(|x| x.shot_at.is_none_or(|t| t.elapsed() >= SHOT_EVERY))
             .filter_map(|x| Some((x.hwnd, x.webview.clone()?)))
             .collect()
