@@ -4,6 +4,8 @@
 //! 옮기고 받은 파일을 `DashWall.exe` 로 둔다. 바로 다시 시작하거나, 다음 실행(재부팅 등) 때 새 버전이 뜬다.
 //! 남은 .old 파일은 시작할 때 지운다.
 //!
+//! 받은 exe 는 같은 Release 에 올린 `DashWall.exe.sha256` 과 비교해, 잘리거나 바뀐 파일로 덮어쓰지 않는다.
+//!
 //! 네트워크는 WinINet 을 쓴다: Windows 의 프록시 설정(PAC 포함)과 사내 프록시 인증을 그대로 따른다.
 
 use std::path::{Path, PathBuf};
@@ -14,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::HSTRING;
 use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, WPARAM};
 use windows::Win32::Networking::WinInet::*;
+use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -21,6 +24,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LATEST_URL: &str = "https://github.com/geniuskey/wallpaper/releases/latest";
 const DOWNLOAD_URL: &str = "https://github.com/geniuskey/wallpaper/releases/download";
 const ASSET: &str = "DashWall.exe";
+/// `sha256sum` 형식 ("<64자리 16진수>  DashWall.exe")
+const CHECKSUM: &str = "DashWall.exe.sha256";
 
 pub enum Outcome {
     UpToDate,
@@ -73,7 +78,12 @@ fn check() -> Result<Outcome, String> {
     if !is_newer(&latest, &current) {
         return Ok(Outcome::UpToDate);
     }
-    let exe = download(&format!("{DOWNLOAD_URL}/v{latest}/{ASSET}"))?;
+    let base = format!("{DOWNLOAD_URL}/v{latest}");
+    let expected = expected_sha256(&format!("{base}/{CHECKSUM}"))?;
+    let exe = download(&format!("{base}/{ASSET}"))?;
+    if sha256_hex(&exe)? != expected {
+        return Err("받은 파일이 Release 의 SHA-256 과 다릅니다. 설치하지 않았습니다.".into());
+    }
     install(&exe).map_err(|e| format!("실행 파일을 바꾸지 못했습니다: {e}"))?;
     Ok(Outcome::Installed(latest))
 }
@@ -102,6 +112,29 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
         return Err("받은 파일이 올바른 실행 파일이 아닙니다.".into());
     }
     Ok(body)
+}
+
+fn expected_sha256(url: &str) -> Result<String, String> {
+    let (status, _, body) = request(url, true)?;
+    if status != 200 {
+        return Err(format!("체크섬 파일을 받지 못했습니다 (HTTP {status})"));
+    }
+    parse_checksum(&String::from_utf8_lossy(&body)).ok_or_else(|| "체크섬 파일 형식이 올바르지 않습니다.".into())
+}
+
+/// "<hex>  파일이름" 또는 "<hex>" 에서 소문자 16진수 64자리
+fn parse_checksum(text: &str) -> Option<String> {
+    let hex = text.trim_start_matches('\u{feff}').split_whitespace().next()?.to_ascii_lowercase();
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hex)
+}
+
+fn sha256_hex(bytes: &[u8]) -> Result<String, String> {
+    let mut digest = [0u8; 32];
+    let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut digest) };
+    if status.is_err() {
+        return Err(format!("SHA-256 을 계산하지 못했습니다 (0x{:08X})", status.0));
+    }
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn install(bytes: &[u8]) -> std::io::Result<()> {
@@ -255,5 +288,23 @@ mod tests {
         assert!(!is_newer("0.0.4", "0.0.5"));
         assert!(!is_newer("garbage", "0.0.5"));
         assert!(is_newer("1.0.0-beta", "0.9.0"));
+    }
+
+    #[test]
+    fn checksum_file() {
+        let h = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
+        let lower = h.to_ascii_lowercase();
+        assert_eq!(parse_checksum(&format!("{h}  DashWall.exe\r\n")), Some(lower.clone()));
+        assert_eq!(parse_checksum(&format!("\u{feff}{h}")), Some(lower.clone()));
+        assert_eq!(parse_checksum(&format!("{h} *DashWall.exe")), Some(lower));
+        assert_eq!(parse_checksum(""), None);
+        assert_eq!(parse_checksum("abc  DashWall.exe"), None);
+        assert_eq!(parse_checksum(&format!("{}  DashWall.exe", "z".repeat(64))), None);
+    }
+
+    #[test]
+    fn sha256() {
+        assert_eq!(sha256_hex(b"abc").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(sha256_hex(b"").unwrap(), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     }
 }

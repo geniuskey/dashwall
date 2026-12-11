@@ -59,6 +59,7 @@ URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕
 
 - 네트워크는 WinINet 을 써서 Windows 프록시 설정(PAC, 사내 프록시 인증 포함)을 따른다.
 - 실행 파일이 있는 폴더에 쓰기 권한이 있어야 한다 (`Program Files` 아래에 두면 업데이트하지 못한다).
+- 받은 exe 는 같은 Release 의 `DashWall.exe.sha256` 과 비교해 다르면 설치하지 않는다.
 - 교체 전 실행 파일은 `DashWall.exe.old-…` 로 남았다가 다음 실행 때 지워진다.
 
 ## 설정 (`%LOCALAPPDATA%\DashWall\settings.json`)

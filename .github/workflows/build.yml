@@ -38,15 +38,24 @@ jobs:
       - name: Size
         shell: pwsh
         run: "'{0:N0} bytes' -f (Get-Item target/release/DashWall.exe).Length"
+      # 자동 업데이트가 받은 exe 를 이 값과 비교한다 (sha256sum 형식)
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash target/release/DashWall.exe -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("target/release/DashWall.exe.sha256", "$hash  DashWall.exe`n")
+          Get-Content target/release/DashWall.exe.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: DashWall-win-x64
-          path: target/release/DashWall.exe
+          path: |
+            target/release/DashWall.exe
+            target/release/DashWall.exe.sha256
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" target/release/DashWall.exe `
+          gh release create "${{ github.ref_name }}" target/release/DashWall.exe target/release/DashWall.exe.sha256 `
             --title "DashWall ${{ github.ref_name }}" --generate-notes
