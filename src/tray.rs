@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::Shell::{
@@ -19,6 +21,11 @@ pub const ID_INTERACT: usize = 105;
 pub const ID_UPDATE: usize = 106;
 pub const ID_LOGS: usize = 107;
 
+thread_local! {
+    /// 툴팁 (지금 상태). Explorer 가 다시 시작해 아이콘을 새로 추가할 때도 그대로 쓴다.
+    static TIP: RefCell<String> = RefCell::new("DashWall".into());
+}
+
 fn data(hwnd: HWND) -> NOTIFYICONDATAW {
     NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() }
 }
@@ -28,9 +35,23 @@ pub fn add(hwnd: HWND) {
     d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     d.uCallbackMessage = WM_TRAY;
     d.hIcon = util::small_icon();
-    util::copy_wide(&mut d.szTip, "DashWall");
+    TIP.with(|t| util::copy_wide(&mut d.szTip, &t.borrow()));
     unsafe {
         let _ = Shell_NotifyIconW(NIM_ADD, &d);
+    }
+}
+
+/// 트레이 아이콘에 마우스를 올리면 보이는 글 (최대 127자, 줄바꿈 가능)
+pub fn set_tip(hwnd: HWND, text: &str) {
+    if TIP.with(|t| *t.borrow() == text) {
+        return;
+    }
+    TIP.with(|t| *t.borrow_mut() = text.to_string());
+    let mut d = data(hwnd);
+    d.uFlags = NIF_TIP;
+    util::copy_wide(&mut d.szTip, text);
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
     }
 }
 

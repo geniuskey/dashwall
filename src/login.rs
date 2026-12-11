@@ -9,7 +9,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, WHITE_BRUSH};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::{app, settings, util, web};
+use crate::{app, settings, util, wall, web};
 
 const CLASS: PCWSTR = w!("DashWallLogin");
 const WM_APPLY: u32 = WM_APP + 20;
@@ -62,6 +62,10 @@ struct Login {
     bar: Option<View>,
     page: Option<View>,
     applied: bool,
+    /// 쿠키를 저장하고 닫는 중
+    closing: bool,
+    /// [X] 로 닫으며 적용: 설정은 그대로이므로 배경화면을 다 다시 만들지 않고 대시보드에 못 간 모니터만 다시 연다
+    quiet: bool,
 }
 
 thread_local! {
@@ -109,7 +113,9 @@ pub fn show() {
         )
     };
     let Ok(hwnd) = hwnd else { return };
-    LOGIN.with(|l| *l.borrow_mut() = Some(Login { hwnd, bar: None, page: None, applied: false }));
+    LOGIN.with(|l| {
+        *l.borrow_mut() = Some(Login { hwnd, bar: None, page: None, applied: false, closing: false, quiet: false })
+    });
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
@@ -265,11 +271,28 @@ fn apply(hwnd: HWND) {
         }
     }
 
-    let persist = s.persist_session_cookies;
-    let days = s.persist_days;
-    let finish = move || {
-        if let Err(e) = settings::save(s) {
-            util::message_box(Some(hwnd), &format!("설정을 저장하지 못했습니다.\n{e}"), MB_ICONERROR);
+    finish(hwnd, &page, Some(s));
+}
+
+/// 로그인을 배경화면에 적용하고 닫는다: (설정이 켜져 있으면) 세션 쿠키를 영구 쿠키로 바꾸고,
+/// `save` 가 있으면 설정을 저장한 뒤 창을 닫는다. 닫히면 배경화면을 다시 만든다.
+fn finish(hwnd: HWND, page: &ICoreWebView2, save: Option<settings::Settings>) {
+    LOGIN.with(|l| {
+        if let Some(l) = l.borrow_mut().as_mut() {
+            l.closing = true;
+            l.quiet = save.is_none();
+        }
+    });
+    let current = settings::get();
+    let (persist, days) = {
+        let s = save.as_ref().unwrap_or(&current);
+        (s.persist_session_cookies, s.persist_days)
+    };
+    let done = move || {
+        if let Some(s) = save {
+            if let Err(e) = settings::save(s) {
+                util::message_box(Some(hwnd), &format!("설정을 저장하지 못했습니다.\n{e}"), MB_ICONERROR);
+            }
         }
         LOGIN.with(|l| {
             if let Some(l) = l.borrow_mut().as_mut() {
@@ -281,10 +304,36 @@ fn apply(hwnd: HWND) {
         }
     };
     if persist {
-        web::persist_session_cookies(&page, days, finish);
+        web::persist_session_cookies(page, days, done);
     } else {
-        finish();
+        done();
     }
+}
+
+/// [X] 로 닫을 때: 대시보드까지 로그인해 둔 상태라면 [완료]를 누른 것처럼 적용한다.
+/// 지금 닫아도 되면 true.
+fn on_close(hwnd: HWND) -> bool {
+    let (applied, closing) = LOGIN.with(|l| l.borrow().as_ref().map_or((true, false), |l| (l.applied, l.closing)));
+    if applied {
+        return true;
+    }
+    if closing {
+        // 쿠키 저장이 끝나기 전에 한 번 더 닫으면 기다리지 않고 닫되, 배경화면에는 적용한다
+        LOGIN.with(|l| {
+            if let Some(l) = l.borrow_mut().as_mut() {
+                l.applied = true;
+            }
+        });
+        return true;
+    }
+    let Some(page) = page_webview() else { return true };
+    let source = web::source(&page);
+    if !settings::get().all_urls().iter().any(|u| settings::same_host(u, &source)) {
+        return true; // 로그인을 끝내지 않고 닫음
+    }
+    crate::log!("로그인 창을 닫음: 대시보드 페이지라 배경화면에 적용");
+    finish(hwnd, &page, None);
+    false
 }
 
 fn layout(hwnd: HWND) {
@@ -316,6 +365,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             apply(hwnd);
             return LRESULT(0);
         }
+        WM_CLOSE if !on_close(hwnd) => return LRESULT(0),
         WM_SETFOCUS => {
             if let Some(c) =
                 LOGIN.with(|l| l.borrow().as_ref().and_then(|l| l.page.as_ref().map(|v| v.controller.clone())))
@@ -342,7 +392,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 for v in [login.bar, login.page].into_iter().flatten() {
                     web::close(&v.controller);
                 }
-                if login.applied {
+                if login.applied && login.quiet {
+                    wall::retry_not_ready();
+                } else if login.applied {
                     app::after_login();
                 }
             }

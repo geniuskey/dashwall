@@ -123,6 +123,13 @@ pub fn navigate(webview: &ICoreWebView2, url: &str) {
     }
 }
 
+/// 지금 페이지를 다시 읽는다 (주소창의 경로·쿼리 그대로)
+pub fn reload(webview: &ICoreWebView2) {
+    unsafe {
+        let _ = webview.Reload();
+    }
+}
+
 pub fn navigate_to_string(webview: &ICoreWebView2, html: &str) {
     let html = HSTRING::from(html);
     unsafe {
@@ -161,20 +168,24 @@ pub fn add_script(webview: &ICoreWebView2, js: &str, then: impl FnOnce() + 'stat
     }
 }
 
-/// 페이지 로드 완료: (성공 여부, 오류 상태)
+/// 페이지 로드 완료: (성공 여부, 오류 상태, HTTP 상태 코드 — 모르면 0)
 pub fn on_navigation_completed(
     webview: &ICoreWebView2,
-    mut f: impl FnMut(bool, COREWEBVIEW2_WEB_ERROR_STATUS) + 'static,
+    mut f: impl FnMut(bool, COREWEBVIEW2_WEB_ERROR_STATUS, i32) + 'static,
 ) {
     let handler = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
             let mut ok = BOOL(0);
             let mut status = COREWEBVIEW2_WEB_ERROR_STATUS(0);
+            let mut http = 0i32;
             unsafe {
                 let _ = args.IsSuccess(&mut ok);
                 let _ = args.WebErrorStatus(&mut status);
+                if let Ok(args2) = args.cast::<ICoreWebView2NavigationCompletedEventArgs2>() {
+                    let _ = args2.HttpStatusCode(&mut http);
+                }
             }
-            f(ok.as_bool(), status);
+            f(ok.as_bool(), status, http);
         }
         Ok(())
     }));

@@ -1,6 +1,7 @@
 //! 모니터 하나를 덮는 배경화면 창. WorkerW 의 자식으로 만들고 입력은 받지 않는다.
 
 use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::core::Interface;
@@ -47,6 +48,27 @@ const HIDE_SCROLLBARS: &str = r#"(() => {
   (document.head || document.documentElement).appendChild(s);
 })();"#;
 
+/// 페이지를 몇 분째 열지 못하면 트레이 알림으로 알린다 (부팅 직후 VPN 이 붙기 전 등 잠깐은 조용히 재시도)
+const FAIL_NOTICE_AFTER: Duration = Duration::from_secs(3 * 60);
+/// 세션 쿠키를 영구 쿠키로 바꾸는 최소 간격
+const PERSIST_EVERY: Duration = Duration::from_secs(10 * 60);
+
+/// 이 모니터의 페이지 상태 (트레이 툴팁에 표시)
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Loading,
+    Ok,
+    /// 대시보드가 아닌 페이지(SSO 로그인 등)에 머물러 있다
+    Login,
+    /// 페이지를 열지 못해 재시도 중
+    Failed {
+        since: Instant,
+        error: COREWEBVIEW2_WEB_ERROR_STATUS,
+        http: i32,
+        notified: bool,
+    },
+}
+
 struct Wall {
     hwnd: HWND,
     /// 부모(WorkerW)
@@ -61,6 +83,7 @@ struct Wall {
     hidden: bool,
     /// 숨겨 둔 사이에 새로고침할 때가 됐다 (다시 보일 때 새로고침)
     stale: bool,
+    state: State,
 }
 
 thread_local! {
@@ -71,6 +94,7 @@ thread_local! {
     /// 화면 잠금 / 디스플레이 꺼짐
     static LOCKED: Cell<bool> = const { Cell::new(false) };
     static DISPLAY_OFF: Cell<bool> = const { Cell::new(false) };
+    static LAST_PERSIST: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 pub fn register() {
@@ -93,6 +117,11 @@ pub fn refresh() {
 }
 
 pub fn rebuild() {
+    build();
+    app::refresh_status();
+}
+
+fn build() {
     leave_interactive_state();
     destroy_all();
 
@@ -161,6 +190,7 @@ fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
             webview: None,
             hidden: false,
             stale: false,
+            state: State::Loading,
         })
     });
 
@@ -194,7 +224,7 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: S
             web::navigate(&wv_for_popup, &uri);
         }
     });
-    web::on_navigation_completed(&webview, move |ok, status| on_navigation_completed(hwnd, ok, status));
+    web::on_navigation_completed(&webview, move |ok, error, http| on_navigation_completed(hwnd, ok, error, http));
     web::on_process_failed(&webview, |kind| {
         log!("WebView2 ProcessFailed (kind {})", kind.0);
         match kind {
@@ -227,22 +257,129 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: S
     }
 }
 
-fn on_navigation_completed(hwnd: HWND, ok: bool, status: COREWEBVIEW2_WEB_ERROR_STATUS) {
-    unsafe {
-        if !ok {
-            // 부팅 직후 네트워크/VPN 이 아직 안 붙은 경우 등: 잠시 후 재시도
-            if status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
-                log!("페이지를 열지 못함 (WebErrorStatus {}), 30초 뒤 재시도", status.0);
-                SetTimer(Some(hwnd), TIMER_RETRY, 30_000, None);
-            }
+fn on_navigation_completed(hwnd: HWND, ok: bool, error: COREWEBVIEW2_WEB_ERROR_STATUS, http: i32) {
+    if !ok {
+        // 다른 주소로 이동하느라 취소된 것은 실패가 아니다
+        if error == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
             return;
         }
-        // SSO 는 여러 번 리다이렉트되므로 잠시 기다렸다가도 여전히 다른 호스트면 로그인 필요로 판단
+        // 부팅 직후 네트워크/VPN 이 아직 안 붙은 경우 등: 잠시 후 재시도
+        log!("페이지를 열지 못함 ({}), 30초 뒤 재시도", describe(error, http));
+        unsafe {
+            SetTimer(Some(hwnd), TIMER_RETRY, 30_000, None);
+        }
+        let notify = update_state(hwnd, |state| failed(state, error, http, Instant::now()));
+        if notify == Some(true) {
+            app::notify_unreachable(&describe(error, http));
+        }
+        app::refresh_status();
+        return;
+    }
+    unsafe {
         let _ = KillTimer(Some(hwnd), TIMER_LOGIN_CHECK);
-        if !on_dashboard(hwnd) {
+    }
+    if on_dashboard(hwnd) {
+        update_state(hwnd, |_| (State::Ok, ()));
+        persist_cookies(false);
+    } else {
+        // SSO 는 여러 번 리다이렉트되므로 잠시 기다렸다가도 여전히 다른 호스트면 로그인 필요로 판단
+        update_state(hwnd, |state| (if matches!(state, State::Failed { .. }) { State::Loading } else { state }, ()));
+        unsafe {
             SetTimer(Some(hwnd), TIMER_LOGIN_CHECK, 20_000, None);
         }
     }
+    app::refresh_status();
+}
+
+/// 또 실패했을 때의 다음 상태와, 지금 알려야 하는지 (연속 실패가 FAIL_NOTICE_AFTER 를 넘으면 한 번)
+fn failed(state: State, error: COREWEBVIEW2_WEB_ERROR_STATUS, http: i32, now: Instant) -> (State, bool) {
+    let (since, notified) = match state {
+        State::Failed { since, notified, .. } => (since, notified),
+        _ => (now, false),
+    };
+    let late = !notified && now.duration_since(since) >= FAIL_NOTICE_AFTER;
+    (State::Failed { since, error, http, notified: notified || late }, late)
+}
+
+/// 상태를 바꾸고 f 가 돌려준 값을 넘긴다 (창이 없으면 None)
+fn update_state<T>(hwnd: HWND, f: impl FnOnce(State) -> (State, T)) -> Option<T> {
+    WALLS.with(|w| {
+        let mut w = w.borrow_mut();
+        let wall = w.iter_mut().find(|x| x.hwnd == hwnd)?;
+        let (state, out) = f(wall.state);
+        wall.state = state;
+        Some(out)
+    })
+}
+
+/// 사람이 읽을 오류 설명
+fn describe(error: COREWEBVIEW2_WEB_ERROR_STATUS, http: i32) -> String {
+    if http >= 400 {
+        return format!("서버 오류 HTTP {http}");
+    }
+    match error {
+        COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "주소를 찾을 수 없음 (네트워크·VPN 확인)".into(),
+        COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT
+        | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => "서버에 연결할 수 없음 (네트워크·VPN 확인)".into(),
+        COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => "응답 시간 초과".into(),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET => {
+            "연결이 끊김".into()
+        }
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS => "인증서 오류".into(),
+        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED => "인증 필요".into(),
+        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED => "프록시 인증 필요".into(),
+        _ => format!("페이지를 열지 못함 (WebErrorStatus {})", error.0),
+    }
+}
+
+/// 트레이 툴팁에 띄울 지금 상태. 모니터가 여럿이면 가장 나쁜 상태를 보여 준다.
+pub fn status() -> String {
+    let states: Vec<State> = WALLS.with(|w| w.borrow().iter().map(|x| x.state).collect());
+    summarize(&states, !settings::get().url.is_empty())
+}
+
+fn summarize(states: &[State], has_url: bool) -> String {
+    let rank = |s: &State| match s {
+        State::Ok => 0,
+        State::Loading => 1,
+        State::Login => 2,
+        State::Failed { .. } => 3,
+    };
+    let Some(worst) = states.iter().copied().max_by_key(rank) else {
+        return if has_url { "표시하는 모니터 없음" } else { "URL 을 설정해 주세요" }.into();
+    };
+    let n = states.len();
+    let count = states.iter().filter(|x| rank(x) == rank(&worst)).count();
+    let of = if count < n { format!("모니터 {n}개 중 {count}개 ") } else { String::new() };
+    match worst {
+        State::Ok if n > 1 => format!("표시 중 (모니터 {n}개)"),
+        State::Ok => "표시 중".into(),
+        State::Loading => format!("{of}불러오는 중"),
+        State::Login => format!("{of}로그인 필요\n트레이 메뉴 → 로그인 창 열기"),
+        State::Failed { error, http, .. } => format!("{of}연결 안 됨: {}\n30초마다 다시 시도", describe(error, http)),
+    }
+}
+
+/// 세션 쿠키(로그인 창에서 받은 것뿐 아니라 그 뒤 SSO 가 갱신한 것도)에 만료일을 붙여 재부팅 후에도 남긴다.
+/// 대시보드를 다 불러올 때마다, 그리고 주기적으로 부른다. `force` 가 아니면 PERSIST_EVERY 에 한 번만.
+pub fn persist_cookies(force: bool) {
+    let s = settings::get();
+    if !s.persist_session_cookies {
+        return;
+    }
+    if !force && LAST_PERSIST.with(|t| t.get().is_some_and(|t| t.elapsed() < PERSIST_EVERY)) {
+        return;
+    }
+    // 쿠키 저장소는 프로필 전체가 하나이므로 대시보드를 보고 있는 아무 창이나 쓴다
+    let webview = WALLS.with(|w| w.borrow().iter().find(|x| x.state == State::Ok).and_then(|x| x.webview.clone()));
+    let Some(webview) = webview else { return };
+    LAST_PERSIST.with(|t| t.set(Some(Instant::now())));
+    web::persist_session_cookies(&webview, s.persist_days, || ());
 }
 
 fn webview_of(hwnd: HWND) -> Option<ICoreWebView2> {
@@ -264,7 +401,9 @@ fn on_dashboard(hwnd: HWND) -> bool {
     }
 }
 
-fn go_home(hwnd: HWND) {
+/// 새로고침. 대시보드를 보고 있으면 지금 페이지를 그대로 다시 읽어 조작 모드에서 바꾼 주소(필터·경로)를 지키고,
+/// 로그인 페이지·오류 페이지에 있으면 설정한 URL 로 돌아간다.
+fn reload(hwnd: HWND) {
     if is_interactive(hwnd) {
         return; // 조작 중에는 새로고침하지 않는다
     }
@@ -280,15 +419,30 @@ fn go_home(hwnd: HWND) {
     if hidden == Some(true) {
         return;
     }
-    if let (Some(wv), Some(url)) = (webview_of(hwnd), url_of(hwnd)) {
+    let state = WALLS.with(|w| w.borrow().iter().find(|x| x.hwnd == hwnd).map(|x| x.state));
+    let (Some(wv), Some(url)) = (webview_of(hwnd), url_of(hwnd)) else { return };
+    if state == Some(State::Ok) && on_dashboard(hwnd) {
+        web::reload(&wv);
+    } else {
         web::navigate(&wv, &url);
     }
 }
 
-pub fn go_home_all() {
+/// 로그인 페이지·오류 페이지에 머물러 있는 모니터만 설정한 URL 로 다시 연다 (로그인 직후)
+pub fn retry_not_ready() {
+    // 방금 SSO 로 넘어가 아직 '로그인 필요'로 판정하기 전인 창도 포함
+    let walls: Vec<(HWND, State)> = WALLS.with(|w| w.borrow().iter().map(|x| (x.hwnd, x.state)).collect());
+    for (h, state) in walls {
+        if state != State::Ok || !on_dashboard(h) {
+            reload(h);
+        }
+    }
+}
+
+pub fn reload_all() {
     let hwnds: Vec<HWND> = WALLS.with(|w| w.borrow().iter().map(|x| x.hwnd).collect());
     for h in hwnds {
-        go_home(h);
+        reload(h);
     }
 }
 
@@ -346,7 +500,7 @@ fn set_hidden(hwnd: HWND, hide: bool) {
         }
     }
     if !hide && stale == Some(true) {
-        go_home(hwnd);
+        reload(hwnd);
     }
 }
 
@@ -543,10 +697,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     match msg {
         WM_TIMER => {
             match wparam.0 {
-                TIMER_RELOAD => go_home(hwnd),
+                TIMER_RELOAD => reload(hwnd),
                 TIMER_RETRY => {
                     let _ = KillTimer(Some(hwnd), TIMER_RETRY);
-                    go_home(hwnd);
+                    reload(hwnd);
                 }
                 TIMER_IDLE => {
                     if idle_seconds() >= settings::get().interactive_timeout_seconds {
@@ -556,6 +710,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 TIMER_LOGIN_CHECK => {
                     let _ = KillTimer(Some(hwnd), TIMER_LOGIN_CHECK);
                     if !on_dashboard(hwnd) {
+                        update_state(hwnd, |_| (State::Login, ()));
+                        app::refresh_status();
                         app::notify_login_required();
                     }
                 }
@@ -582,4 +738,50 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         _ => {}
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DNS: COREWEBVIEW2_WEB_ERROR_STATUS = COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED;
+
+    fn fail(http: i32) -> State {
+        State::Failed { since: Instant::now(), error: DNS, http, notified: false }
+    }
+
+    #[test]
+    fn failure_notice_once_after_delay() {
+        let t0 = Instant::now();
+        let (s1, n1) = failed(State::Ok, DNS, 0, t0);
+        assert!(!n1);
+        // 30초 뒤 재시도도 실패: 아직 조용히
+        let (s2, n2) = failed(s1, DNS, 0, t0 + Duration::from_secs(30));
+        assert!(!n2);
+        // 3분을 넘기면 한 번 알리고
+        let (s3, n3) = failed(s2, DNS, 0, t0 + FAIL_NOTICE_AFTER);
+        assert!(n3);
+        // 그 뒤로는 다시 알리지 않는다
+        let (s4, n4) = failed(s3, DNS, 0, t0 + FAIL_NOTICE_AFTER * 2);
+        assert!(!n4);
+        assert!(matches!(s4, State::Failed { since, .. } if since == t0));
+        // 한 번 성공하면 처음부터 다시 센다
+        let (_, n5) = failed(State::Ok, DNS, 0, t0 + FAIL_NOTICE_AFTER * 3);
+        assert!(!n5);
+    }
+
+    #[test]
+    fn summary() {
+        assert_eq!(summarize(&[], false), "URL 을 설정해 주세요");
+        assert_eq!(summarize(&[], true), "표시하는 모니터 없음");
+        assert_eq!(summarize(&[State::Ok], true), "표시 중");
+        assert_eq!(summarize(&[State::Ok, State::Ok], true), "표시 중 (모니터 2개)");
+        assert_eq!(summarize(&[State::Ok, State::Loading], true), "모니터 2개 중 1개 불러오는 중");
+        assert!(summarize(&[State::Login, State::Login], true).starts_with("로그인 필요"));
+        let s = summarize(&[State::Login, fail(0), State::Ok], true);
+        assert!(s.starts_with("모니터 3개 중 1개 연결 안 됨: 주소를 찾을 수 없음"), "{s}");
+        assert!(summarize(&[fail(503)], true).starts_with("연결 안 됨: 서버 오류 HTTP 503"));
+        // 트레이 툴팁은 127자까지
+        assert!(s.encode_utf16().count() + "DashWall — ".len() < 128);
+    }
 }

@@ -24,6 +24,11 @@ const TIMER_RECOVER: usize = 3;
 const TIMER_VISIBILITY: usize = 4;
 const TIMER_RESUMED: usize = 5;
 const TIMER_PROBATION: usize = 6;
+const TIMER_PERSIST: usize = 7;
+
+/// 로그인을 재부팅 후에도 유지하도록 세션 쿠키를 영구 쿠키로 바꾸는 주기
+/// (SSO 가 페이지 이동 없이 백그라운드에서 세션을 갱신하는 경우를 위해)
+const PERSIST_EVERY_MS: u32 = 60 * 60 * 1000;
 
 /// 배경화면이 가려졌는지 확인하는 주기
 const VISIBILITY_MS: u32 = 1000;
@@ -67,6 +72,7 @@ thread_local! {
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static PAUSED: Cell<bool> = const { Cell::new(false) };
     static LAST_LOGIN_NOTICE: Cell<Option<Instant>> = const { Cell::new(None) };
+    static LAST_UNREACHABLE_NOTICE: Cell<Option<Instant>> = const { Cell::new(None) };
     static ERROR_SHOWN: Cell<bool> = const { Cell::new(false) };
     static PENDING_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
     static BALLOON: Cell<Balloon> = const { Cell::new(Balloon::None) };
@@ -124,6 +130,7 @@ pub fn run() {
 
     if settings::get().url.is_empty() {
         settings_ui::show();
+        refresh_status();
     } else {
         wall::rebuild();
     }
@@ -142,6 +149,7 @@ pub fn run() {
         SetTimer(Some(hwnd), TIMER_UPDATE, UPDATE_FIRST_MS, None);
         SetTimer(Some(hwnd), TIMER_VISIBILITY, VISIBILITY_MS, None);
         SetTimer(Some(hwnd), TIMER_PROBATION, updater::PROBATION.as_millis() as u32, None);
+        SetTimer(Some(hwnd), TIMER_PERSIST, PERSIST_EVERY_MS, None);
         // 화면 잠금(WM_WTSSESSION_CHANGE), 디스플레이 꺼짐(WM_POWERBROADCAST) 알림 받기
         let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         let _ =
@@ -194,6 +202,27 @@ pub fn notify_login_required() {
     LAST_LOGIN_NOTICE.with(|t| t.set(Some(Instant::now())));
     log!("로그인 필요 알림");
     balloon(Balloon::Login, "대시보드 로그인이 필요합니다. 여기를 클릭해 로그인하세요.", true);
+}
+
+/// 페이지를 몇 분째 열지 못할 때. 30분에 한 번만 알린다.
+pub fn notify_unreachable(reason: &str) {
+    let recent = LAST_UNREACHABLE_NOTICE.with(|t| t.get().is_some_and(|t| t.elapsed() < Duration::from_secs(30 * 60)));
+    if recent {
+        return;
+    }
+    LAST_UNREACHABLE_NOTICE.with(|t| t.set(Some(Instant::now())));
+    log!("연결 실패 알림: {reason}");
+    balloon(
+        Balloon::None,
+        &format!("대시보드를 몇 분째 열지 못하고 있습니다.\n{reason}\n30초마다 다시 시도합니다."),
+        true,
+    );
+}
+
+/// 트레이 툴팁을 지금 상태로
+pub fn refresh_status() {
+    let status = if is_paused() { "일시 정지".to_string() } else { wall::status() };
+    tray::set_tip(main_hwnd(), &format!("DashWall — {status}"));
 }
 
 fn balloon(kind: Balloon, text: &str, warning: bool) {
@@ -329,7 +358,7 @@ fn on_menu(hwnd: HWND) {
     match tray::show_menu(hwnd, is_paused(), ready.as_deref()) {
         tray::ID_LOGIN => login::show(),
         tray::ID_INTERACT => wall::toggle_interactive(),
-        tray::ID_REFRESH => wall::go_home_all(),
+        tray::ID_REFRESH => wall::reload_all(),
         tray::ID_PAUSE => {
             PAUSED.with(|p| p.set(!p.get()));
             wall::rebuild();
@@ -407,6 +436,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             wall::update_visibility();
             return LRESULT(0);
         }
+        WM_TIMER if wparam.0 == TIMER_PERSIST => {
+            wall::persist_cookies(true);
+            return LRESULT(0);
+        }
         WM_TIMER if wparam.0 == TIMER_PROBATION => {
             let _ = KillTimer(Some(hwnd), TIMER_PROBATION);
             updater::confirm();
@@ -415,7 +448,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_TIMER if wparam.0 == TIMER_RESUMED => {
             let _ = KillTimer(Some(hwnd), TIMER_RESUMED);
             log!("절전 복귀 후 새로고침");
-            wall::go_home_all();
+            wall::reload_all();
             return LRESULT(0);
         }
         WM_WTSSESSION_CHANGE => {
