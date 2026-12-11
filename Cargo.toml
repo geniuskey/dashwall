@@ -1,6 +1,6 @@
 [package]
 name = "dashwall"
-version = "0.0.10"
+version = "0.0.11"
 edition = "2021"
 description = "웹페이지(사내 대시보드 등)를 Windows 바탕화면 배경으로 띄우는 도구"
 license = "MIT"
