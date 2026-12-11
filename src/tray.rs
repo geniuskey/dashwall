@@ -25,7 +25,7 @@ pub fn add(hwnd: HWND) {
     let mut d = data(hwnd);
     d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     d.uCallbackMessage = WM_TRAY;
-    d.hIcon = unsafe { LoadIconW(None, IDI_APPLICATION).unwrap_or_default() };
+    d.hIcon = util::small_icon();
     util::copy_wide(&mut d.szTip, "DashWall");
     unsafe {
         let _ = Shell_NotifyIconW(NIM_ADD, &d);

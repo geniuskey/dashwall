@@ -1,5 +1,7 @@
 # DashWall
 
+<img src="assets/dashwall-preview.png" alt="DashWall 아이콘" width="400">
+
 URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕화면 배경으로 띄워 두는 도구.
 
 - **로그인 모드**: 일반 브라우저 창에서 SSO/OTP 등 로그인을 끝까지 진행
@@ -66,6 +68,10 @@ git tag -a v0.0.3 -m "..." && git push origin v0.0.3
 ```
 
 실행에는 WebView2 런타임이 필요하다 (Windows 10 최신 업데이트 / Windows 11 에는 기본 포함).
+
+## 아이콘
+
+`assets/dashwall.ico` 는 `python3 assets/make_icon.py` 로 만든다 (표준 라이브러리만 사용). `resources.rc` 를 통해 exe 에 들어간다.
 
 ## 동작 원리
 

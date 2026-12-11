@@ -4,9 +4,39 @@ use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    LoadCursorW, LoadIconW, MessageBoxW, RegisterClassExW, IDC_ARROW, IDI_APPLICATION, MESSAGEBOX_RESULT,
-    MESSAGEBOX_STYLE, WNDCLASSEXW, WNDPROC,
+    GetSystemMetrics, LoadCursorW, LoadIconW, LoadImageW, MessageBoxW, RegisterClassExW, HICON, IDC_ARROW,
+    IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, SM_CXICON, SM_CXSMICON,
+    WNDCLASSEXW, WNDPROC,
 };
+
+use std::cell::RefCell;
+
+thread_local! {
+    static ICONS: RefCell<Vec<(i32, HICON)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// exe 에 넣은 DashWall 아이콘 (리소스 ID 1) 을 주어진 크기로. 없으면 Windows 기본 아이콘.
+pub fn app_icon(size: i32) -> HICON {
+    if let Some(icon) = ICONS.with(|c| c.borrow().iter().find(|(s, _)| *s == size).map(|(_, h)| *h)) {
+        return icon;
+    }
+    let icon = unsafe {
+        LoadImageW(Some(instance()), PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR)
+            .map(|h| HICON(h.0))
+            .unwrap_or_else(|_| LoadIconW(None, IDI_APPLICATION).unwrap_or_default())
+    };
+    ICONS.with(|c| c.borrow_mut().push((size, icon)));
+    icon
+}
+
+/// 트레이·제목 표시줄용 작은 아이콘
+pub fn small_icon() -> HICON {
+    app_icon(unsafe { GetSystemMetrics(SM_CXSMICON) })
+}
+
+pub fn large_icon() -> HICON {
+    app_icon(unsafe { GetSystemMetrics(SM_CXICON) })
+}
 
 pub fn instance() -> HINSTANCE {
     unsafe { GetModuleHandleW(PCWSTR::null()).map(|m| HINSTANCE(m.0)).unwrap_or_default() }
@@ -18,7 +48,8 @@ pub fn register_class(name: PCWSTR, proc: WNDPROC, background: HBRUSH) {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: proc,
             hInstance: instance(),
-            hIcon: LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+            hIcon: large_icon(),
+            hIconSm: small_icon(),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             hbrBackground: background,
             lpszClassName: name,

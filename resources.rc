@@ -1,0 +1,2 @@
+// exe 아이콘 (탐색기·작업 표시줄) 이자 트레이/창 아이콘. 코드에서 리소스 ID 1 로 읽는다.
+1 ICON "assets/dashwall.ico"
