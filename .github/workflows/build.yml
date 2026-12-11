@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -14,14 +17,25 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Publish (self-contained single exe)
-        run: >
-          dotnet publish src/DashWall/DashWall.csproj -c Release -r win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true
-          -o publish
+        shell: pwsh
+        run: |
+          $extra = @()
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) { $extra += "-p:Version=${{ github.ref_name }}".Replace("=v", "=") }
+          dotnet publish src/DashWall/DashWall.csproj -c Release -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            @extra -o publish
       - uses: actions/upload-artifact@v4
         with:
           name: DashWall-win-x64
           path: publish/DashWall.exe
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" publish/DashWall.exe `
+            --title "DashWall ${{ github.ref_name }}" --generate-notes
