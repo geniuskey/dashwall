@@ -316,7 +316,8 @@ fn leave_interactive_state() -> Option<HWND> {
 
 pub fn exit_interactive() {
     let Some(hwnd) = leave_interactive_state() else { return };
-    let wall = WALLS.with(|w| w.borrow().iter().find(|x| x.hwnd == hwnd).map(|x| (x.host, x.rect, x.controller.clone())));
+    let wall =
+        WALLS.with(|w| w.borrow().iter().find(|x| x.hwnd == hwnd).map(|x| (x.host, x.rect, x.controller.clone())));
     let Some((host, r, controller)) = wall else { return };
 
     // 조작 중에 Explorer 가 재시작됐으면 붙일 곳이 없으니 새로 만든다
@@ -412,7 +413,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_MOUSEACTIVATE if !is_interactive(hwnd) => return LRESULT(MA_NOACTIVATE as isize),
         // 다른 창을 클릭하면 배경화면으로 돌아간다
-        WM_ACTIVATE if (wparam.0 as u32 & 0xFFFF) == WA_INACTIVE && is_interactive(hwnd) => exit_interactive_later(hwnd),
+        WM_ACTIVATE if (wparam.0 as u32 & 0xFFFF) == WA_INACTIVE && is_interactive(hwnd) => {
+            exit_interactive_later(hwnd)
+        }
         WM_EXIT_INTERACTIVE => {
             if is_interactive(hwnd) {
                 exit_interactive();

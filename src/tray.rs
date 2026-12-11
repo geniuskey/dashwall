@@ -58,7 +58,8 @@ pub fn show_menu(hwnd: HWND, paused: bool, update_ready: Option<&str>) -> usize 
         let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS, w!("설정..."));
         let _ = AppendMenuW(menu, MF_STRING, ID_INTERACT, w!("배경화면 조작 모드\tCtrl+Alt+D"));
         let _ = AppendMenuW(menu, MF_STRING, ID_REFRESH, w!("새로고침"));
-        let _ = AppendMenuW(menu, MF_STRING | (if paused { MF_CHECKED } else { MF_UNCHECKED }), ID_PAUSE, w!("일시 정지"));
+        let _ =
+            AppendMenuW(menu, MF_STRING | (if paused { MF_CHECKED } else { MF_UNCHECKED }), ID_PAUSE, w!("일시 정지"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, ID_LOGIN, w!("로그인 창 열기"));
         let update = HSTRING::from(match update_ready {

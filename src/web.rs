@@ -162,7 +162,10 @@ pub fn add_script(webview: &ICoreWebView2, js: &str, then: impl FnOnce() + 'stat
 }
 
 /// 페이지 로드 완료: (성공 여부, 오류 상태)
-pub fn on_navigation_completed(webview: &ICoreWebView2, mut f: impl FnMut(bool, COREWEBVIEW2_WEB_ERROR_STATUS) + 'static) {
+pub fn on_navigation_completed(
+    webview: &ICoreWebView2,
+    mut f: impl FnMut(bool, COREWEBVIEW2_WEB_ERROR_STATUS) + 'static,
+) {
     let handler = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
             let mut ok = BOOL(0);

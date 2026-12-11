@@ -82,7 +82,7 @@ cargo build --release
 
 결과물은 `target/release/DashWall.exe` 하나다. WebView2 로더와 C 런타임을 정적 링크하므로 다른 DLL 이 필요 없다.
 
-GitHub 에 push 하면 `.github/workflows/build.yml` 이 exe 를 빌드해 Artifact 로 올리고, `v*` 태그를 push 하면 GitHub Release 를 만든다.
+GitHub 에 push 하면 `.github/workflows/build.yml` 이 `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` 를 거쳐 exe 를 빌드해 Artifact 로 올리고, `v*` 태그를 push 하면 GitHub Release 를 만든다.
 
 ```
 git tag -a v0.0.3 -m "..." && git push origin v0.0.3

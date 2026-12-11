@@ -93,7 +93,8 @@ pub fn run() {
     MAIN.with(|m| m.set(hwnd));
     TASKBAR_CREATED.with(|t| t.set(unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }));
     tray::add(hwnd);
-    let hotkey_ok = unsafe { RegisterHotKey(Some(hwnd), HOTKEY_TOGGLE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D' as u32) }.is_ok();
+    let hotkey_ok =
+        unsafe { RegisterHotKey(Some(hwnd), HOTKEY_TOGGLE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D' as u32) }.is_ok();
 
     if let Err(e) = web::init_environment(&settings::get().browser_arguments) {
         util::message_box(
@@ -117,7 +118,11 @@ pub fn run() {
         balloon(Balloon::None, &e, true);
     }
     if !hotkey_ok {
-        balloon(Balloon::None, "Ctrl+Alt+D 를 다른 프로그램이 쓰고 있어 조작 모드 단축키를 등록하지 못했습니다. 트레이 메뉴를 이용하세요.", true);
+        balloon(
+            Balloon::None,
+            "Ctrl+Alt+D 를 다른 프로그램이 쓰고 있어 조작 모드 단축키를 등록하지 못했습니다. 트레이 메뉴를 이용하세요.",
+            true,
+        );
     }
     unsafe {
         SetTimer(Some(hwnd), TIMER_UPDATE, UPDATE_FIRST_MS, None);

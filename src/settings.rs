@@ -221,3 +221,88 @@ pub fn set_autostart(enable: bool) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop::Monitor;
+    use windows::Win32::Foundation::RECT;
+
+    fn monitor(id: &str, primary: bool) -> Monitor {
+        Monitor { id: id.into(), rect: RECT::default(), primary }
+    }
+
+    fn per_monitor(id: &str, enabled: bool, url: &str) -> MonitorSetting {
+        MonitorSetting { id: id.into(), enabled, url: url.into() }
+    }
+
+    #[test]
+    fn normalize() {
+        assert_eq!(normalize_url("dash.corp.com/x").as_deref(), Some("https://dash.corp.com/x"));
+        assert_eq!(normalize_url("  http://a.b/c?d=1  ").as_deref(), Some("http://a.b/c?d=1"));
+        assert_eq!(normalize_url("HTTPS://A.B").as_deref(), Some("HTTPS://A.B"));
+        assert_eq!(normalize_url(""), None);
+        assert_eq!(normalize_url("a b.com"), None);
+        assert_eq!(normalize_url("ftp://a.b"), None);
+        assert_eq!(normalize_url("javascript://x"), None);
+        assert_eq!(normalize_url("https:///path"), None);
+    }
+
+    #[test]
+    fn hosts() {
+        assert_eq!(host_of("https://Dash.Corp.com:8443/a?b#c").as_deref(), Some("dash.corp.com"));
+        assert_eq!(host_of("https://user:pw@a.b/x").as_deref(), Some("a.b"));
+        assert_eq!(host_of("http://[::1]:8080/").as_deref(), Some("[::1]"));
+        assert_eq!(host_of("no-scheme"), None);
+        assert!(same_host("https://a.b/x", "http://A.B:81/y"));
+        assert!(!same_host("https://a.b", "https://sso.a.b"));
+        assert!(same_url("https://a.b/x/", "HTTPS://A.B/x"));
+        assert!(!same_url("https://a.b/x", "https://a.b/y"));
+    }
+
+    #[test]
+    fn url_per_monitor() {
+        let mut s = Settings { url: "https://base".into(), ..Default::default() };
+        s.monitors =
+            vec![per_monitor("D2", true, " https://two "), per_monitor("D3", false, ""), per_monitor("D4", true, "")];
+
+        assert_eq!(s.url_for(&monitor("D1", true)).as_deref(), Some("https://base"));
+        assert_eq!(s.url_for(&monitor("D2", false)).as_deref(), Some("https://two"));
+        assert_eq!(s.url_for(&monitor("D3", true)), None);
+        assert_eq!(s.url_for(&monitor("D4", false)).as_deref(), Some("https://base"));
+        // 목록에 없는 보조 모니터는 AllMonitors 일 때만
+        assert_eq!(s.url_for(&monitor("D5", false)), None);
+        s.all_monitors = true;
+        assert_eq!(s.url_for(&monitor("D5", false)).as_deref(), Some("https://base"));
+    }
+
+    #[test]
+    fn all_urls_dedup() {
+        let s = Settings {
+            url: "https://base".into(),
+            monitors: vec![
+                per_monitor("D1", true, "https://base/"),
+                per_monitor("D2", true, "https://two"),
+                per_monitor("D3", true, "https://TWO"),
+                per_monitor("D4", false, "https://off"),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(s.all_urls(), vec!["https://base".to_string(), "https://two".to_string()]);
+        assert!(Settings::default().all_urls().is_empty());
+    }
+
+    #[test]
+    fn parse_and_sanitize() {
+        // BOM, PascalCase, 빠진 항목은 기본값
+        let s =
+            parse("\u{feff}{\"Url\":\"https://a.b\",\"ZoomPercent\":1000,\"ReloadMinutes\":99999}").unwrap().sanitize();
+        assert_eq!(s.url, "https://a.b");
+        assert_eq!(s.zoom_percent, 400);
+        assert_eq!(s.reload_minutes, 1440);
+        assert!(s.hide_scrollbars && s.auto_update);
+        assert_eq!(s.interactive_timeout_seconds, 60);
+        assert!(parse("{\"Url\":").is_err());
+        assert!(parse("").is_err());
+    }
+}

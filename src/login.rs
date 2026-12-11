@@ -317,13 +317,23 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             return LRESULT(0);
         }
         WM_SETFOCUS => {
-            if let Some(c) = LOGIN.with(|l| l.borrow().as_ref().and_then(|l| l.page.as_ref().map(|v| v.controller.clone()))) {
+            if let Some(c) =
+                LOGIN.with(|l| l.borrow().as_ref().and_then(|l| l.page.as_ref().map(|v| v.controller.clone())))
+            {
                 let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
         }
         WM_DPICHANGED => {
             let r = &*(lparam.0 as *const RECT);
-            let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
             return LRESULT(0);
         }
         WM_DESTROY => {

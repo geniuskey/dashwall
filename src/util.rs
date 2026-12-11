@@ -20,6 +20,8 @@ pub fn app_icon(size: i32) -> HICON {
     if let Some(icon) = ICONS.with(|c| c.borrow().iter().find(|(s, _)| *s == size).map(|(_, h)| *h)) {
         return icon;
     }
+    // PCWSTR(1) 은 MAKEINTRESOURCE(1): 포인터가 아니라 리소스 번호
+    #[allow(clippy::manual_dangling_ptr)]
     let icon = unsafe {
         LoadImageW(Some(instance()), PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR)
             .map(|h| HICON(h.0))
@@ -72,12 +74,20 @@ pub fn scale(hwnd: Option<HWND>) -> f64 {
             None => GetDpiForSystem(),
         }
     };
-    if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 }
+    if dpi == 0 {
+        1.0
+    } else {
+        dpi as f64 / 96.0
+    }
 }
 
 /// CoTaskMemAlloc 으로 할당된 문자열을 String 으로 옮기고 해제
 pub fn take_pwstr(p: PWSTR) -> String {
-    if p.is_null() { String::new() } else { webview2_com::take_pwstr(p) }
+    if p.is_null() {
+        String::new()
+    } else {
+        webview2_com::take_pwstr(p)
+    }
 }
 
 /// 고정 길이 UTF-16 버퍼에 문자열 복사 (NUL 종료, 넘치면 자름)

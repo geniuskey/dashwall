@@ -14,6 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       # 자동 업데이트는 태그 버전과 exe 안의 버전(Cargo.toml)을 비교하므로 둘이 다르면 업데이트가 반복된다
       - name: Check tag matches Cargo.toml version
@@ -25,8 +27,14 @@ jobs:
             Write-Error "tag ${{ github.ref_name }} != Cargo.toml version $version"
             exit 1
           }
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
       - name: Build
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Size
         shell: pwsh
         run: "'{0:N0} bytes' -f (Get-Item target/release/DashWall.exe).Length"

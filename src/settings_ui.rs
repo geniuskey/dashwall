@@ -169,9 +169,7 @@ pub fn show() {
         )
     };
     let Ok(hwnd) = hwnd else { return };
-    WINDOW.with(|w| {
-        *w.borrow_mut() = Some(SettingsWindow { hwnd, controller: None, saved: false })
-    });
+    WINDOW.with(|w| *w.borrow_mut() = Some(SettingsWindow { hwnd, controller: None, saved: false }));
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
@@ -243,7 +241,10 @@ fn on_message(hwnd: HWND, webview: &ICoreWebView2, message: &str) {
         "save" => {
             let Ok(mut s) = serde_json::from_value::<settings::Settings>(m["data"].clone()) else { return };
             let Some(url) = settings::normalize_url(&s.url) else {
-                web::post_json(webview, r#"{"error":"http:// 또는 https:// 로 시작하는 올바른 URL 을 입력해 주세요."}"#);
+                web::post_json(
+                    webview,
+                    r#"{"error":"http:// 또는 https:// 로 시작하는 올바른 URL 을 입력해 주세요."}"#,
+                );
                 return;
             };
             s.url = url;
@@ -292,7 +293,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_DPICHANGED => {
             let r = &*(lparam.0 as *const RECT);
-            let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
             return LRESULT(0);
         }
         WM_DESTROY => {
