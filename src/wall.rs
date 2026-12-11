@@ -163,6 +163,15 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: S
         }
     });
     web::on_navigation_completed(&webview, move |ok, status| on_navigation_completed(hwnd, ok, status));
+    web::on_process_failed(&webview, |kind| match kind {
+        // 브라우저 프로세스가 죽으면 이 환경의 모든 WebView2 가 쓸모없어진다
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => app::recover(true),
+        // 렌더러가 죽거나 멈추면 화면이 하얗게 굳는다
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+        | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => app::recover(false),
+        // GPU 등 나머지는 WebView2 가 알아서 다시 띄운다
+        _ => {}
+    });
 
     WALLS.with(|w| {
         if let Some(wall) = w.borrow_mut().iter_mut().find(|x| x.hwnd == hwnd) {

@@ -18,6 +18,14 @@ const CLASS: PCWSTR = w!("DashWallMain");
 const WM_COMMAND_LATER: u32 = WM_APP + 2;
 const TIMER_REFRESH: usize = 1;
 const TIMER_UPDATE: usize = 2;
+const TIMER_RECOVER: usize = 3;
+
+/// WebView2 프로세스가 죽은 뒤 다시 만들기까지 (같은 사고로 이벤트가 여러 번 오므로 모아서 한 번)
+const RECOVER_DELAY_MS: u32 = 3000;
+/// 이 시간 안에 이만큼 넘게 죽으면 한동안 쉬었다가 다시 시도
+const RECOVER_WINDOW: Duration = Duration::from_secs(10 * 60);
+const RECOVER_MAX: usize = 5;
+const RECOVER_BACKOFF_MS: u32 = 10 * 60 * 1000;
 
 /// 시작 후 첫 업데이트 확인까지, 그 뒤 확인 주기
 const UPDATE_FIRST_MS: u32 = 60 * 1000;
@@ -51,6 +59,11 @@ thread_local! {
     static PENDING_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
     static BALLOON: Cell<Balloon> = const { Cell::new(Balloon::None) };
     static RESTART: Cell<bool> = const { Cell::new(false) };
+    /// 다시 만들 때 WebView2 환경(브라우저 프로세스)부터 새로 만들어야 하는지
+    static RECOVER_BROWSER: Cell<bool> = const { Cell::new(false) };
+    static RECOVERIES: RefCell<Vec<Instant>> = const { RefCell::new(Vec::new()) };
+    /// 너무 자주 죽어서 쉬는 중 (그동안 오는 이벤트로 타이머를 앞당기지 않는다)
+    static RECOVER_BACKOFF: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn run() {
@@ -217,6 +230,55 @@ pub fn after_settings(saved: bool) {
     later(CMD_REBUILD);
 }
 
+/// WebView2 프로세스가 죽거나 멈췄을 때: 잠시 뒤 배경화면을 다시 만든다.
+/// `browser`: 브라우저 프로세스까지 죽어서 환경부터 새로 만들어야 함
+pub fn recover(browser: bool) {
+    if browser {
+        RECOVER_BROWSER.with(|b| b.set(true));
+    }
+    if RECOVER_BACKOFF.with(|b| b.get()) {
+        return;
+    }
+    unsafe {
+        SetTimer(Some(main_hwnd()), TIMER_RECOVER, RECOVER_DELAY_MS, None);
+    }
+}
+
+fn on_recover_timer(hwnd: HWND) {
+    unsafe {
+        let _ = KillTimer(Some(hwnd), TIMER_RECOVER);
+    }
+    RECOVER_BACKOFF.with(|b| b.set(false));
+    // 페이지 자체가 렌더러를 죽이는 경우 무한히 반복하지 않도록
+    let too_many = RECOVERIES.with(|r| {
+        let mut r = r.borrow_mut();
+        r.retain(|t| t.elapsed() < RECOVER_WINDOW);
+        r.push(Instant::now());
+        r.len() > RECOVER_MAX
+    });
+    if too_many {
+        RECOVERIES.with(|r| r.borrow_mut().clear());
+        RECOVER_BACKOFF.with(|b| b.set(true));
+        balloon(Balloon::None, "대시보드가 계속 비정상 종료되어 10분 뒤에 다시 시도합니다.", true);
+        unsafe {
+            SetTimer(Some(hwnd), TIMER_RECOVER, RECOVER_BACKOFF_MS, None);
+        }
+        return;
+    }
+    if RECOVER_BROWSER.with(|b| b.replace(false)) {
+        // 죽은 환경에 묶인 창들을 모두 정리하고 환경을 새로 만든다
+        wall::exit_interactive();
+        login::close();
+        settings_ui::close();
+        wall::destroy_all();
+        if let Err(e) = web::init_environment(&settings::get().browser_arguments) {
+            report_error(&format!("WebView2 를 다시 시작하지 못했습니다.\n\n{e}"));
+            return;
+        }
+    }
+    wall::rebuild();
+}
+
 fn schedule_refresh(ms: u32) {
     unsafe {
         SetTimer(Some(main_hwnd()), TIMER_REFRESH, ms, None);
@@ -293,6 +355,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_TIMER if wparam.0 == TIMER_REFRESH => {
             let _ = KillTimer(Some(hwnd), TIMER_REFRESH);
             wall::refresh();
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == TIMER_RECOVER => {
+            on_recover_timer(hwnd);
             return LRESULT(0);
         }
         WM_TIMER if wparam.0 == TIMER_UPDATE => {

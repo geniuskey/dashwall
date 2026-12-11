@@ -181,6 +181,23 @@ pub fn on_navigation_completed(webview: &ICoreWebView2, mut f: impl FnMut(bool, 
     }
 }
 
+/// WebView2 프로세스(브라우저·렌더러 등)가 죽거나 응답하지 않을 때
+pub fn on_process_failed(webview: &ICoreWebView2, mut f: impl FnMut(COREWEBVIEW2_PROCESS_FAILED_KIND) + 'static) {
+    let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if unsafe { args.ProcessFailedKind(&mut kind) }.is_ok() {
+                f(kind);
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe {
+        let _ = webview.add_ProcessFailed(&handler, &mut token);
+    }
+}
+
 pub fn on_source_changed(webview: &ICoreWebView2, mut f: impl FnMut(String) + 'static) {
     let handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
         if let Some(sender) = sender {
