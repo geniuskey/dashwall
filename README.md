@@ -7,9 +7,15 @@ URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕
 - **로그인 모드**: 일반 브라우저 창에서 SSO/OTP 등 로그인을 끝까지 진행
 - **배경화면 모드**: 바탕화면 아이콘 뒤에 페이지를 표시. 클릭·키보드 입력은 받지 않음 (클릭은 평소처럼 바탕화면으로 감)
 
+## 다운로드
+
+**[⬇ DashWall.exe 최신 버전 받기](https://github.com/geniuskey/wallpaper/releases/latest/download/DashWall.exe)** (Windows 10/11 x64, 설치 없이 실행)
+
+이전 버전과 변경 내역은 [Releases](https://github.com/geniuskey/wallpaper/releases) 에 있다. 한 번 실행하면 이후 새 버전은 [자동 업데이트](#자동-업데이트)된다.
+
 ## 사용법
 
-1. `DashWall.exe` 실행 → 처음에는 설정 창이 뜸 → 대시보드 URL 입력 후 저장하면 바로 배경화면에 표시
+1. 받은 `DashWall.exe` 를 원하는 폴더(쓰기 권한이 있는 곳, 예: `%LOCALAPPDATA%\DashWall`)에 두고 실행 → 처음에는 설정 창이 뜸 → 대시보드 URL 입력 후 저장하면 바로 배경화면에 표시
 2. 사내 SSO(Windows 계정으로 자동 로그인)가 되는 사이트는 따로 로그인할 필요가 없다.
    로그인이 필요하면 트레이 알림("대시보드 로그인이 필요합니다")이 뜨고, 알림을 클릭하면 로그인 창이 열린다.
    로그인 후 **완료 — 배경화면에 적용**을 누른다.
