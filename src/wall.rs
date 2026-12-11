@@ -412,6 +412,17 @@ pub fn persist_cookies(force: bool) {
     web::persist_session_cookies(&webview, s.persist_days, || ());
 }
 
+/// 이 모니터(영역)에 떠 있는 배경화면을 JPEG 로 (설정 창 미리보기).
+/// 배경화면이 없거나, 아직 만드는 중이거나, 가려져서 멈춰 둔 상태면 바로 None.
+pub fn capture(rect: &RECT, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+    let webview =
+        WALLS.with(|w| w.borrow().iter().find(|x| x.rect == *rect && !x.hidden).and_then(|x| x.webview.clone()));
+    match webview {
+        Some(wv) => web::capture_jpeg(&wv, done),
+        None => done(None),
+    }
+}
+
 fn webview_of(hwnd: HWND) -> Option<ICoreWebView2> {
     WALLS.with(|w| w.borrow().iter().find(|x| x.hwnd == hwnd).and_then(|x| x.webview.clone()))
 }

@@ -50,6 +50,9 @@ kbd{font:600 11px "Cascadia Code",Consolas,monospace;padding:1px 5px;border:1px 
 .disp span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .disp.on{border:1.5px solid var(--brand);background:linear-gradient(180deg,#3AA0FF,#0B5CC4);color:#fff}
 .disp.on span{color:#DCEBFF}
+/* 배경화면 미리보기: 지금 그 모니터에 떠 있는 화면. 글자가 보이도록 어둡게 한 겹 덮는다 */
+.disp.on.shot{background-size:cover;background-position:center;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.disp.on.shot span{color:#fff}
 .disp:hover{box-shadow:0 0 0 3px rgba(11,92,196,.18)}
 .disp.sel{box-shadow:0 0 0 3px var(--accent)}
 .disp:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
@@ -198,6 +201,9 @@ else {
 }
 function paint(m) {
   m.el.classList.toggle('on', m.on);
+  const shot = m.on && !!m.shot;
+  m.el.classList.toggle('shot', shot);
+  m.el.style.backgroundImage = shot ? `linear-gradient(rgba(14,26,43,.25),rgba(14,26,43,.55)),url("${m.shot}")` : '';
   m.el.querySelector('span').textContent = !m.on ? T('settings.monitor.off') : m.url.trim() ? host(m.url.trim()) : T('settings.monitor.default');
   m.el.title = `${monName(m)}\n${m.on ? (m.url.trim() || T('settings.monitor.default')) : T('settings.monitor.hidden')}`;
 }
@@ -233,8 +239,18 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') cancel.click();
   else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') save.click();
 });
+// 배경화면 미리보기: 지금 떠 있는 모니터만 요청한다. 가려져서 멈춰 있던 모니터는 설정 창이 앞에 오면
+// 다시 그려지므로 잠시 뒤 몇 번 더 요청한다.
+const previews = ms => ms.length && post({cmd: 'previews', ids: ms.map(m => m.d.Id)});
+function onPreview(r) {
+  const m = mons.find(x => x.d.Id === r.preview);
+  if (!m) return;
+  if (r.src) { m.shot = r.src; paint(m); }
+  else if ((m.tries = (m.tries || 0) + 1) < 4) setTimeout(() => previews([m]), 2000);
+}
 chrome.webview.addEventListener('message', e => {
   const r = e.data;
+  if ('preview' in r) return onPreview(r);
   err.textContent = r.error || '';
   err.title = r.error || '';
   if (r.field === 'url') { url.classList.add('bad'); url.focus(); }
@@ -252,6 +268,7 @@ const fit = () => {
 };
 addEventListener('resize', () => { if (devicePixelRatio !== dpr) fit(); });
 fit();
+previews(mons.filter(m => m.on));
 url.focus();
 requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));
 </script></body></html>

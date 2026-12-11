@@ -10,6 +10,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
 use windows::core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::System::Com::{IStream, STREAM_SEEK_END, STREAM_SEEK_SET};
+use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 
 use crate::{settings, util};
@@ -339,6 +341,37 @@ pub fn persist_session_cookies(webview: &ICoreWebView2, days: u32, done: impl Fn
     if unsafe { manager.GetCookies(PCWSTR::null(), &handler) }.is_err() {
         call_once(&done, ());
     }
+}
+
+/// 지금 그려진 화면을 JPEG 로 받는다. 실패하면 None.
+pub fn capture_jpeg(webview: &ICoreWebView2, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+    let Some(stream) = (unsafe { SHCreateMemStream(None) }) else {
+        done(None);
+        return;
+    };
+    let done = once(done);
+    let done2 = done.clone();
+    let s = stream.clone();
+    let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
+        call_once(&done2, result.ok().and_then(|_| read_stream(&s)));
+        Ok(())
+    }));
+    if unsafe { webview.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, &stream, &handler) }.is_err() {
+        call_once(&done, None);
+    }
+}
+
+fn read_stream(stream: &IStream) -> Option<Vec<u8>> {
+    let mut len = 0u64;
+    unsafe {
+        stream.Seek(0, STREAM_SEEK_END, Some(&mut len)).ok()?;
+        stream.Seek(0, STREAM_SEEK_SET, None).ok()?;
+    }
+    let mut buf = vec![0u8; u32::try_from(len).ok()? as usize];
+    let mut read = 0u32;
+    unsafe { stream.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut read)) }.ok().ok()?;
+    buf.truncate(read as usize);
+    (!buf.is_empty()).then_some(buf)
 }
 
 pub fn close(controller: &ICoreWebView2Controller) {

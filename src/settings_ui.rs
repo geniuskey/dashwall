@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::{app, desktop, i18n, settings, util, web};
+use crate::{app, desktop, i18n, settings, util, wall, web};
 
 const CLASS: PCWSTR = w!("DashWallSettings");
 
@@ -181,6 +181,21 @@ fn on_message(hwnd: HWND, webview: &ICoreWebView2, message: &str) {
             close_later(hwnd);
         }
         "cancel" => close_later(hwnd),
+        "previews" => {
+            // 모니터 배치도에 넣을 배경화면 미리보기. 모니터마다 {preview: Id, src: data URL | null} 로 하나씩 보낸다.
+            let ids: Vec<&str> = m["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
+            for mon in desktop::monitors().into_iter().filter(|x| ids.contains(&x.id.as_str())) {
+                let wv = webview.clone();
+                wall::capture(&mon.rect, move |jpeg| {
+                    // 캡처하는 사이에 설정 창이 닫혔으면 버린다
+                    if !WINDOW.with(|w| w.borrow().as_ref().is_some_and(|w| w.hwnd == hwnd)) {
+                        return;
+                    }
+                    let src = jpeg.map(|j| format!("data:image/jpeg;base64,{}", util::base64(&j)));
+                    web::post_json(&wv, &serde_json::json!({ "preview": mon.id, "src": src }).to_string());
+                });
+            }
+        }
         "size" => {
             // 페이지 내용 높이 (물리 픽셀). 너비는 그대로, 처음 한 번은 화면 가운데에 놓고 보여 준다.
             let Some(height) = m["height"].as_i64() else { return };
