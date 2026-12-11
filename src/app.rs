@@ -131,6 +131,10 @@ pub fn run() {
         refresh_status();
     } else {
         wall::rebuild();
+        // 처음 실행: 샘플 대시보드를 배경화면에 띄운 채로 내 대시보드 주소를 넣을 설정 창을 연다
+        if settings::is_first_run() {
+            settings_ui::show();
+        }
     }
     if let Some(e) = settings::take_load_error() {
         log!("{e}");

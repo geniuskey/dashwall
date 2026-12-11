@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DashWall Sample Dashboard</title>
+<!-- DashWall 을 처음 실행하면 배경화면에 띄우는 샘플. 검색 결과에는 내보내지 않는다. -->
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0A1222">
+<link rel="icon" href="../img/logo.svg" type="image/svg+xml">
+<style>
+:root{
+  color-scheme:dark;
+  --page:#0A1222; --surface:#111B2E; --line:#1F2E47; --axis:#2A3B57;
+  --ink:#EEF3FA; --ink-2:#8A9BB2; --ink-3:#5E7190;
+  --series-1:#338ced; --series-2:#e76624;
+  --good:#0aac23; --good-text:#53c556; --warning:#fbb315; --serious:#f18a59;
+  --font:"Segoe UI Variable Text","Segoe UI","Malgun Gothic",system-ui,-apple-system,sans-serif;
+  /* 1920x1080 에서 약 15px, 2560x1440 에서 약 20px (CSS 픽셀 기준) */
+  font-size:clamp(12px,min(calc(4px + .62vw),calc(2px + 1.25vh)),22px);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:radial-gradient(70vw 50vh at 60% -10%,#16315E 0%,transparent 70%),var(--page);color:var(--ink);font:1rem/1.4 var(--font);-webkit-font-smoothing:antialiased}
+.num{font-variant-numeric:tabular-nums}
+
+/* 왼쪽은 바탕화면 아이콘, 아래는 작업 표시줄 자리로 비워 둔다 */
+.dash{height:100vh;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:1rem;
+  padding:1.6rem 2rem calc(48px + .9rem) calc(96px + 1.5rem)}
+
+header{display:flex;align-items:flex-end;gap:2rem}
+.title .brand{display:flex;align-items:center;gap:.55rem;color:var(--ink-2);font-size:.9rem;font-weight:600}
+.brand img{width:1.25rem;height:1.25rem}
+.badge{padding:.12rem .6rem;border-radius:99px;border:1px solid rgba(58,160,255,.35);background:rgba(58,160,255,.1);color:#8CC8FF;font-size:.78rem;font-weight:600}
+h1{margin:.35rem 0 0;font-size:2rem;font-weight:650;letter-spacing:-.02em}
+.clock{margin-left:auto;text-align:right}
+.clock .time{font-size:3.4rem;font-weight:300;line-height:1;letter-spacing:-.02em}
+.clock .time small{font-size:.42em;color:var(--ink-2);margin-left:.25rem;font-weight:400}
+.clock .date{margin-top:.35rem;color:var(--ink-2);font-size:1rem}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:1rem 1.25rem;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.card h2{margin:0;font-size:1rem;font-weight:600}
+.card .sub{color:var(--ink-2);font-size:.85rem}
+.card-head{display:flex;align-items:baseline;gap:.75rem;margin-bottom:.75rem}
+.card-head .right{margin-left:auto}
+
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem}
+.kpi{padding:.9rem 1.25rem .6rem}
+.kpi .label{color:var(--ink-2);font-size:.9rem}
+.kpi .value{font-size:2.3rem;font-weight:650;letter-spacing:-.02em;line-height:1.15;margin-top:.15rem}
+.kpi .value small{font-size:.45em;font-weight:500;color:var(--ink-2);margin-left:.2rem}
+.kpi .delta{font-size:.85rem;color:var(--ink-2)}
+.delta b{font-weight:600}
+.delta .good{color:var(--good-text)}
+.delta .bad{color:var(--serious)}
+.spark{position:relative;height:2.6rem;margin-top:.4rem}
+
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.85fr);grid-template-rows:minmax(0,1.3fr) minmax(0,1fr);gap:1rem;min-height:0}
+.traffic{grid-column:1/3}
+.status{grid-column:3;grid-row:1/3}
+
+.legend{display:flex;gap:1.1rem;color:var(--ink-2);font-size:.85rem}
+.legend span{display:inline-flex;align-items:center;gap:.4rem}
+.legend i{width:.9rem;height:2px;border-radius:2px;background:currentColor}
+.plot{position:relative;flex:1;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.tip{position:absolute;pointer-events:none;background:#0A1222;border:1px solid var(--axis);border-radius:8px;padding:.45rem .65rem;font-size:.82rem;white-space:nowrap;opacity:0;transition:opacity .12s;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.tip .t{color:var(--ink-2);margin-bottom:.15rem}
+.tip .row{display:flex;align-items:center;gap:.45rem}
+.tip .row i{width:.6rem;height:2px;border-radius:2px}
+.tip .row b{margin-left:auto;padding-left:1rem;font-weight:600}
+
+.bars{display:flex;flex-direction:column;justify-content:space-around;flex:1;gap:.35rem}
+.bar{display:grid;grid-template-columns:6.5rem minmax(0,1fr) 4.5rem;align-items:center;gap:.75rem;font-size:.9rem}
+.bar .name{color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .track{height:.7rem}
+.bar .fill{height:100%;background:var(--series-1);border-radius:0 4px 4px 0;transition:width .8s ease}
+.bar .v{text-align:right}
+
+.services{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;justify-content:space-between;flex:1}
+.services li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.2rem .75rem;padding:.5rem 0;border-top:1px solid var(--line)}
+.services li:first-child{border-top:0}
+.services .svc{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.services .meta{color:var(--ink-2);font-size:.8rem;grid-column:1}
+.state{grid-row:1/3;grid-column:2;display:inline-flex;align-items:center;gap:.4rem;font-size:.85rem;font-weight:600}
+.state svg{width:1.05rem;height:1.05rem;flex:none}
+.state.good{color:var(--good-text)}
+.state.warning{color:var(--warning)}
+
+.feed{list-style:none;margin:0;padding:0;flex:1;min-height:0;overflow:hidden}
+.feed li{display:grid;grid-template-columns:3.3rem 3.6rem minmax(0,1fr);align-items:baseline;gap:.6rem;padding:.38rem 0;font-size:.9rem;border-top:1px solid var(--line)}
+.feed li:first-child{border-top:0}
+.feed time{color:var(--ink-2)}
+.feed .kind{justify-self:start;padding:.05rem .45rem;border-radius:6px;background:#1A2740;color:#B4C3D6;font-size:.75rem;font-weight:600}
+.feed .text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+footer{display:flex;gap:1.5rem;color:var(--ink-3);font-size:.85rem}
+footer b{color:var(--ink-2);font-weight:600}
+footer .updated{margin-left:auto}
+kbd{font:inherit;font-weight:600;color:var(--ink-2);border:1px solid var(--axis);border-bottom-width:2px;border-radius:4px;padding:0 .3rem}
+</style>
+</head>
+<body>
+<main class="dash">
+  <header>
+    <div class="title">
+      <div class="brand"><img src="../img/logo.svg" alt="">DashWall <span class="badge" data-t="badge"></span></div>
+      <h1 data-t="title"></h1>
+    </div>
+    <div class="clock">
+      <div class="time num" id="time"></div>
+      <div class="date" id="date"></div>
+    </div>
+  </header>
+
+  <section class="kpis" id="kpis"></section>
+
+  <div class="grid">
+    <section class="card traffic">
+      <div class="card-head">
+        <h2 data-t="traffic"></h2><span class="sub" data-t="traffic_sub"></span>
+        <div class="legend right">
+          <span style="color:var(--series-1)"><i></i><span style="color:var(--ink-2)" data-t="today"></span></span>
+          <span style="color:var(--series-2)"><i></i><span style="color:var(--ink-2)" data-t="last_week"></span></span>
+        </div>
+      </div>
+      <div class="plot" id="plot"><canvas id="chart" aria-hidden="true"></canvas><div class="tip" id="tip"></div></div>
+    </section>
+
+    <section class="card status">
+      <div class="card-head"><h2 data-t="services"></h2><span class="sub right num" id="svc-summary"></span></div>
+      <ul class="services" id="services"></ul>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 data-t="regions"></h2><span class="sub" data-t="regions_sub"></span></div>
+      <div class="bars" id="bars"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 data-t="events"></h2></div>
+      <ul class="feed" id="feed"></ul>
+    </section>
+  </div>
+
+  <footer>
+    <span data-t="hint"></span>
+    <span data-t="hint_interact"></span>
+    <span class="updated num" id="updated"></span>
+  </footer>
+</main>
+
+<script>
+(() => {
+'use strict';
+
+const T = {
+  ko: {
+    badge: '샘플 데이터', title: '서비스 운영 현황',
+    users: '접속 중인 사용자', rpm: '분당 요청', p95: '응답 시간 p95', errors: '오류율',
+    vs_yesterday: '어제 이 시간보다',
+    traffic: '분당 요청 수', traffic_sub: '최근 60분, 지난주 같은 시각과 비교', today: '오늘', last_week: '지난주',
+    services: '서비스 상태', svc_summary: (ok, n) => `${n}개 중 ${ok}개 정상`,
+    good: '정상', warning: '지연', uptime: u => `30일 가동률 ${u}%`, latency: ms => `p95 ${ms}ms`,
+    regions: '지역별 트래픽', regions_sub: '분당 요청, 최근 5분',
+    region_names: ['서울', '부산', '도쿄', '싱가포르', '프랑크푸르트', '버지니아'],
+    svc_names: ['API 게이트웨이', '로그인·인증', '결제', '검색', '알림 발송', '리포트', '파일 저장소', '배치 작업'],
+    events: '최근 이벤트',
+    kinds: { deploy: '배포', scale: '확장', alert: '알림', batch: '배치', backup: '백업' },
+    ev: {
+      deploy: (s, v) => `${s} v${v} 배포 완료`,
+      scale: (s, n) => `${s} 인스턴스 ${n}대로 늘림`,
+      alert: s => `${s} 응답 지연 알림 해제`,
+      batch: n => `정기 배치 작업 ${n}건 완료`,
+      backup: () => '데이터베이스 백업 완료',
+    },
+    hint: '<b>DashWall 샘플 화면</b>입니다. 숫자는 모두 가상 데이터예요. 트레이 아이콘 → 설정에서 내 대시보드 주소로 바꾸세요.',
+    hint_interact: '<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd> 조작 모드',
+    updated: t => `업데이트 ${t}`,
+  },
+  en: {
+    badge: 'Sample data', title: 'Service Operations',
+    users: 'Active users', rpm: 'Requests / min', p95: 'Response time p95', errors: 'Error rate',
+    vs_yesterday: 'vs. this time yesterday',
+    traffic: 'Requests per minute', traffic_sub: 'Last 60 minutes vs. the same time last week', today: 'Today', last_week: 'Last week',
+    services: 'Service status', svc_summary: (ok, n) => `${ok} of ${n} operational`,
+    good: 'Operational', warning: 'Degraded', uptime: u => `30-day uptime ${u}%`, latency: ms => `p95 ${ms} ms`,
+    regions: 'Traffic by region', regions_sub: 'Requests / min, last 5 minutes',
+    region_names: ['Seoul', 'Busan', 'Tokyo', 'Singapore', 'Frankfurt', 'Virginia'],
+    svc_names: ['API gateway', 'Sign-in & auth', 'Payments', 'Search', 'Notifications', 'Reports', 'File storage', 'Batch jobs'],
+    events: 'Recent events',
+    kinds: { deploy: 'Deploy', scale: 'Scale', alert: 'Alert', batch: 'Batch', backup: 'Backup' },
+    ev: {
+      deploy: (s, v) => `${s} v${v} deployed`,
+      scale: (s, n) => `${s} scaled out to ${n} instances`,
+      alert: s => `${s} latency alert resolved`,
+      batch: n => `${n} scheduled batch jobs finished`,
+      backup: () => 'Database backup completed',
+    },
+    hint: 'This is the <b>DashWall sample</b>; all numbers are made up. Set your own dashboard URL from the tray icon → Settings.',
+    hint_interact: '<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd> to interact',
+    updated: t => `Updated ${t}`,
+  },
+};
+const qs = new URLSearchParams(location.search).get('lang');
+const lang = qs in T ? qs : (navigator.language || 'en').toLowerCase().startsWith('ko') ? 'ko' : 'en';
+const L = T[lang];
+const locale = lang === 'ko' ? 'ko-KR' : 'en-US';
+document.documentElement.lang = lang;
+document.querySelectorAll('[data-t]').forEach(el => { el.innerHTML = L[el.dataset.t]; });
+const fmt = new Intl.NumberFormat(locale);
+const $ = id => document.getElementById(id);
+
+// ---- 가상 데이터: 시각만으로 정해지므로 새로고침해도 이어진다 ----
+function hash(n) {
+  let x = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
+  x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+function noise(t, seed) { // 부드러운 -1..1
+  const i = Math.floor(t), f = t - i, s = f * f * (3 - 2 * f);
+  const a = hash(i * 7919 + seed * 104729), b = hash((i + 1) * 7919 + seed * 104729);
+  return (a + (b - a) * s) * 2 - 1;
+}
+const tzOffset = new Date().getTimezoneOffset();
+const localMinute = ms => ms / 60000 - tzOffset; // 지역 시각 기준 분
+function load(m) { // 0..1 쯤: 하루 중 시간대별 부하
+  const h = ((m / 60) % 24 + 24) % 24;
+  const dow = Math.floor(m / 1440 + 4) % 7; // 0 = 일요일
+  const day = 0.12 + 0.85 * Math.exp(-(((h - 10.5) / 2.8) ** 2)) + 0.95 * Math.exp(-(((h - 15.5) / 3) ** 2));
+  return day * (dow === 0 || dow === 6 ? 0.45 : 1);
+}
+function rpm(m) {
+  return Math.round(400 + 2600 * load(m) * (1 + 0.08 * noise(m / 9, 1) + 0.025 * noise(m / 2, 2)));
+}
+const users = m => Math.round(rpm(m) * 0.41 + 30 * noise(m / 3, 3));
+const p95 = m => Math.round(170 + 70 * load(m) + 35 * noise(m / 6, 4));
+const errRate = m => Math.max(0.02, 0.11 + 0.05 * noise(m / 11, 5) + 0.02 * noise(m, 6));
+const SVC_UPTIME = [99.99, 99.98, 99.97, 99.95, 99.99, 99.92, 99.98, 99.9];
+
+// ---- 차트 ----
+const css = getComputedStyle(document.documentElement);
+const C = name => css.getPropertyValue(name).trim();
+const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+
+function canvasCtx(canvas) {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, r.width), h = Math.max(1, r.height);
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+function niceStep(raw) {
+  const p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+function path(ctx, pts) {
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+}
+function hhmm(m) {
+  const d = new Date((m + tzOffset) * 60000);
+  return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function sparkline(canvas, values, color) {
+  const { ctx, w, h } = canvasCtx(canvas);
+  const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
+  const pts = values.map((v, i) => [2 + (i / (values.length - 1)) * (w - 8), 3 + (1 - (v - min) / span) * (h - 6)]);
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, color + '33'); g.addColorStop(1, color + '00');
+  path(ctx, pts); ctx.lineTo(pts.at(-1)[0], h); ctx.lineTo(pts[0][0], h); ctx.fillStyle = g; ctx.fill();
+  path(ctx, pts); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+  const [x, y] = pts.at(-1);
+  ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fillStyle = color; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = C('--surface'); ctx.stroke();
+}
+
+let chartData = null, hoverIndex = null;
+function drawChart() {
+  if (!chartData) return;
+  const { minutes, today, week } = chartData;
+  const canvas = $('chart');
+  const { ctx, w, h } = canvasCtx(canvas);
+  const r = rem(), font = `${0.8 * r}px ${C('--font')}`;
+  const pad = { l: 3.4 * r, r: 7.5 * r, t: 0.6 * r, b: 1.7 * r };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  // 0 부터가 아니라 값이 있는 범위에 맞춘다 (밤에는 값이 작아 선이 평평해 보이므로)
+  const hi = Math.max(...today, ...week), lo = Math.min(...today, ...week);
+  const step = niceStep(Math.max(hi - lo, hi * 0.1) / 4);
+  const yMin = step * Math.floor(lo / step - 0.3), yMax = step * Math.ceil(hi / step + 0.3);
+  const X = i => pad.l + (i / (minutes.length - 1)) * pw;
+  const Y = v => pad.t + (1 - (v - yMin) / (yMax - yMin)) * ph;
+  ctx.font = font; ctx.textBaseline = 'middle';
+
+  // 격자와 y 축 눈금
+  ctx.textAlign = 'right'; ctx.fillStyle = C('--ink-2');
+  for (let v = yMin; v <= yMax + 1e-9; v += step) {
+    const y = Math.round(Y(v)) + 0.5;
+    ctx.strokeStyle = v === yMin ? C('--axis') : C('--line'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+    ctx.fillText(fmt.format(v), pad.l - 0.6 * r, y);
+  }
+  // x 축 눈금: 15분마다
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  minutes.forEach((m, i) => {
+    if (Math.round(m) % 15 === 0) ctx.fillText(hhmm(m), X(i), pad.t + ph + 0.5 * r);
+  });
+
+  const ptsToday = today.map((v, i) => [X(i), Y(v)]);
+  const ptsWeek = week.map((v, i) => [X(i), Y(v)]);
+  const g = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
+  g.addColorStop(0, C('--series-1') + '30'); g.addColorStop(1, C('--series-1') + '00');
+  path(ctx, ptsToday); ctx.lineTo(X(today.length - 1), Y(yMin)); ctx.lineTo(X(0), Y(yMin)); ctx.fillStyle = g; ctx.fill();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = 2;
+  path(ctx, ptsWeek); ctx.strokeStyle = C('--series-2'); ctx.stroke();
+  path(ctx, ptsToday); ctx.strokeStyle = C('--series-1'); ctx.stroke();
+
+  const dot = (x, y, color) => {
+    ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fillStyle = color; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = C('--surface'); ctx.stroke();
+  };
+  // 끝점 값 표시 (두 줄이 가까우면 서로 밀어낸다)
+  const ends = [
+    { y: ptsToday.at(-1)[1], name: L.today, v: today.at(-1), color: C('--series-1') },
+    { y: ptsWeek.at(-1)[1], name: L.last_week, v: week.at(-1), color: C('--series-2') },
+  ];
+  ends.forEach(e => dot(X(today.length - 1), e.y, e.color));
+  const gap = 2.3 * r, [a, b] = ends[0].y <= ends[1].y ? ends : [ends[1], ends[0]];
+  a.ly = a.y; b.ly = b.y;
+  if (b.ly - a.ly < gap) { const mid = (a.y + b.y) / 2; a.ly = mid - gap / 2; b.ly = mid + gap / 2; }
+  ctx.textAlign = 'left';
+  for (const e of ends) {
+    const x = X(today.length - 1) + 0.9 * r;
+    ctx.textBaseline = 'bottom'; ctx.font = `600 ${0.95 * r}px ${C('--font')}`; ctx.fillStyle = C('--ink');
+    ctx.fillText(fmt.format(e.v), x, e.ly + 0.15 * r);
+    ctx.textBaseline = 'top'; ctx.font = font; ctx.fillStyle = C('--ink-2');
+    ctx.fillText(e.name, x, e.ly + 0.2 * r);
+  }
+
+  // 조작 모드에서 마우스를 올리면 그 시각의 값
+  const tip = $('tip');
+  if (hoverIndex == null) { tip.style.opacity = 0; return; }
+  const x = X(hoverIndex);
+  ctx.strokeStyle = C('--axis'); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, pad.t); ctx.lineTo(Math.round(x) + 0.5, pad.t + ph); ctx.stroke();
+  dot(x, ptsWeek[hoverIndex][1], C('--series-2'));
+  dot(x, ptsToday[hoverIndex][1], C('--series-1'));
+  tip.innerHTML = `<div class="t">${hhmm(minutes[hoverIndex])}</div>` +
+    [[L.today, today, '--series-1'], [L.last_week, week, '--series-2']].map(([n, s, c]) =>
+      `<div class="row"><i style="background:var(${c})"></i>${n}<b class="num">${fmt.format(s[hoverIndex])}</b></div>`).join('');
+  const tw = tip.offsetWidth, left = x + 12 + tw > w ? x - 12 - tw : x + 12;
+  tip.style.left = `${left}px`; tip.style.top = `${pad.t + 0.5 * r}px`; tip.style.opacity = 1;
+}
+$('plot').addEventListener('mousemove', e => {
+  if (!chartData) return;
+  const r = rem(), rect = $('plot').getBoundingClientRect();
+  const pw = rect.width - 3.4 * r - 7.5 * r;
+  const i = Math.round(((e.clientX - rect.left - 3.4 * r) / pw) * (chartData.minutes.length - 1));
+  hoverIndex = i >= 0 && i < chartData.minutes.length ? i : null;
+  drawChart();
+});
+$('plot').addEventListener('mouseleave', () => { hoverIndex = null; drawChart(); });
+
+// ---- 화면 채우기 ----
+const ICON_GOOD = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.1 2.1 4.3-4.5" fill="none" stroke="#0A1222" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_WARN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l7 12.5H1z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 6v3.6" stroke="#0A1222" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="11.9" r="1" fill="#0A1222"/></svg>';
+
+let kpiBuilt = false;
+const KPIS = [
+  { key: 'users', f: users, unit: '', better: 1, digits: 0 },
+  { key: 'rpm', f: rpm, unit: '', better: 1, digits: 0 },
+  { key: 'p95', f: p95, unit: 'ms', better: -1, digits: 0 },
+  { key: 'errors', f: errRate, unit: '%', better: -1, digits: 2 },
+];
+function renderKpis(now) {
+  if (!kpiBuilt) {
+    $('kpis').innerHTML = KPIS.map(k => `<div class="card kpi"><div class="label">${L[k.key]}</div>
+      <div class="value num" id="kv-${k.key}"></div><div class="delta" id="kd-${k.key}"></div>
+      <div class="spark"><canvas id="ks-${k.key}" aria-hidden="true"></canvas></div></div>`).join('');
+    kpiBuilt = true;
+  }
+  for (const k of KPIS) {
+    const v = k.f(now), y = k.f(now - 1440);
+    const show = x => x.toLocaleString(locale, { minimumFractionDigits: k.digits, maximumFractionDigits: k.digits });
+    $(`kv-${k.key}`).innerHTML = show(v) + (k.unit ? `<small>${k.unit}</small>` : '');
+    const pct = (v - y) / y * 100, up = pct >= 0, good = (up ? 1 : -1) * k.better > 0;
+    $(`kd-${k.key}`).innerHTML = `<b class="${good ? 'good' : 'bad'}">${up ? '▲' : '▼'} ${Math.abs(pct).toFixed(1)}%</b> ${L.vs_yesterday}`;
+    const series = Array.from({ length: 61 }, (_, i) => k.f(now - 60 + i));
+    sparkline($(`ks-${k.key}`), series, C('--series-1'));
+  }
+}
+
+function renderRegions(now) {
+  const shares = [0.34, 0.12, 0.2, 0.13, 0.11, 0.1];
+  const vals = shares.map((s, i) => {
+    let sum = 0;
+    for (let m = now - 4; m <= now; m++) sum += rpm(m) * s * (1 + 0.12 * noise(m / 4, 20 + i));
+    return { name: L.region_names[i], v: Math.round(sum / 5) };
+  }).sort((a, b) => b.v - a.v);
+  const max = vals[0].v;
+  $('bars').innerHTML = vals.map(x => `<div class="bar"><span class="name">${x.name}</span>
+    <div class="track"><div class="fill" style="width:${(x.v / max * 100).toFixed(1)}%"></div></div>
+    <span class="v num">${fmt.format(x.v)}</span></div>`).join('');
+}
+
+function renderServices(now) {
+  const bucket = Math.floor(now / 10);
+  let ok = 0;
+  $('services').innerHTML = L.svc_names.map((name, i) => {
+    const warn = hash(bucket * 31 + i) < 0.07;
+    if (!warn) ok++;
+    const meta = warn ? L.latency(Math.round(p95(now) * (2.4 + hash(bucket + i)))) : L.uptime(SVC_UPTIME[i].toFixed(2));
+    const state = warn ? 'warning' : 'good';
+    return `<li><span class="svc">${name}</span>
+      <span class="state ${state}">${warn ? ICON_WARN : ICON_GOOD}${L[state]}</span>
+      <span class="meta num">${meta}</span></li>`;
+  }).join('');
+  $('svc-summary').textContent = L.svc_summary(ok, L.svc_names.length);
+}
+
+function renderEvents(now) {
+  const items = [];
+  for (let m = Math.floor(now); m > now - 1440 && items.length < 9; m--) {
+    if (hash(m * 13 + 7) > 0.05) continue;
+    const r = hash(m * 17 + 3), svc = L.svc_names[Math.floor(hash(m * 5) * L.svc_names.length)];
+    const kind = r < 0.4 ? 'deploy' : r < 0.6 ? 'scale' : r < 0.8 ? 'alert' : r < 0.92 ? 'batch' : 'backup';
+    const text = {
+      deploy: () => L.ev.deploy(svc, `2.${14 + Math.floor(m / 4000) % 10}.${Math.floor(hash(m) * 9)}`),
+      scale: () => L.ev.scale(svc, 4 + Math.floor(hash(m * 3) * 8)),
+      alert: () => L.ev.alert(svc),
+      batch: () => L.ev.batch(12 + Math.floor(hash(m * 11) * 40)),
+      backup: () => L.ev.backup(),
+    }[kind]();
+    items.push(`<li><time class="num">${hhmm(m)}</time><span class="kind">${L.kinds[kind]}</span><span class="text">${text}</span></li>`);
+  }
+  const feed = $('feed');
+  feed.innerHTML = items.join('');
+  // 다 들어가지 않는 줄은 반쯤 잘려 보이지 않게 뺀다
+  const bottom = feed.getBoundingClientRect().bottom;
+  [...feed.children].reverse().forEach(li => { if (li.getBoundingClientRect().bottom > bottom + 1) li.remove(); });
+}
+
+function renderClock() {
+  const d = new Date();
+  const hm = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+  $('time').innerHTML = `${hm}<small>${String(d.getSeconds()).padStart(2, '0')}</small>`;
+  $('date').textContent = d.toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+}
+
+function renderData() {
+  const now = localMinute(Date.now());
+  const base = Math.floor(now);
+  const minutes = Array.from({ length: 61 }, (_, i) => base - 60 + i);
+  chartData = {
+    minutes,
+    today: minutes.map(rpm),
+    week: minutes.map(m => rpm(m - 7 * 1440)),
+  };
+  drawChart();
+  renderKpis(base);
+  renderRegions(base);
+  renderServices(base);
+  renderEvents(base);
+  $('updated').textContent = L.updated(new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }));
+}
+
+renderClock();
+renderData();
+setInterval(renderClock, 1000);
+setInterval(renderData, 10000);
+let resizeTimer;
+new ResizeObserver(() => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderData, 100); }).observe(document.body);
+})();
+</script>
+</body>
+</html>
