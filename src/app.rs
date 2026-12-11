@@ -14,7 +14,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::NIN_BALLOONUSERCLICK;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::{desktop, login, settings, settings_ui, tray, updater, util, wall, web};
+use crate::{desktop, log, login, settings, settings_ui, tray, updater, util, wall, web};
 
 const CLASS: PCWSTR = w!("DashWallMain");
 const WM_COMMAND_LATER: u32 = WM_APP + 2;
@@ -108,6 +108,7 @@ pub fn run() {
         unsafe { RegisterHotKey(Some(hwnd), HOTKEY_TOGGLE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D' as u32) }.is_ok();
 
     if let Err(e) = web::init_environment(&settings::get().browser_arguments) {
+        log!("WebView2 시작 실패: {e}");
         util::message_box(
             None,
             &format!(
@@ -126,6 +127,7 @@ pub fn run() {
         wall::rebuild();
     }
     if let Some(e) = settings::take_load_error() {
+        log!("{e}");
         balloon(Balloon::None, &e, true);
     }
     if !hotkey_ok {
@@ -188,6 +190,7 @@ pub fn notify_login_required() {
         return;
     }
     LAST_LOGIN_NOTICE.with(|t| t.set(Some(Instant::now())));
+    log!("로그인 필요 알림");
     balloon(Balloon::Login, "대시보드 로그인이 필요합니다. 여기를 클릭해 로그인하세요.", true);
 }
 
@@ -208,7 +211,14 @@ fn check_update(manual: bool) {
 }
 
 fn on_update_result(manual: bool) {
-    match updater::take_result() {
+    let result = updater::take_result();
+    match &result {
+        Some(updater::Outcome::Installed(v)) => log!("업데이트 설치: v{v}"),
+        Some(updater::Outcome::UpToDate) => log!("업데이트 확인: 최신 (v{})", updater::VERSION),
+        Some(updater::Outcome::Failed(e)) => log!("업데이트 실패: {e}"),
+        None => {}
+    }
+    match result {
         Some(updater::Outcome::Installed(v)) => balloon(
             Balloon::Restart,
             &format!("v{v} 업데이트를 받았습니다. 여기를 클릭하면 다시 시작해 적용합니다. (다음 실행 때 자동 적용)"),
@@ -231,6 +241,7 @@ fn restart(hwnd: HWND) {
 
 /// 오류는 한 번만, WebView2 이벤트 밖에서 메시지 박스로 알린다.
 pub fn report_error(message: &str) {
+    log!("오류: {message}");
     if ERROR_SHOWN.with(|e| e.replace(true)) {
         return;
     }
@@ -257,6 +268,7 @@ pub fn after_settings(saved: bool) {
 /// WebView2 프로세스가 죽거나 멈췄을 때: 잠시 뒤 배경화면을 다시 만든다.
 /// `browser`: 브라우저 프로세스까지 죽어서 환경부터 새로 만들어야 함
 pub fn recover(browser: bool) {
+    log!("배경화면 복구 예약{}", if browser { " (WebView2 환경부터)" } else { "" });
     if browser {
         RECOVER_BROWSER.with(|b| b.set(true));
     }
@@ -283,6 +295,7 @@ fn on_recover_timer(hwnd: HWND) {
     if too_many {
         RECOVERIES.with(|r| r.borrow_mut().clear());
         RECOVER_BACKOFF.with(|b| b.set(true));
+        log!("복구가 너무 잦아 10분 쉼");
         balloon(Balloon::None, "대시보드가 계속 비정상 종료되어 10분 뒤에 다시 시도합니다.", true);
         unsafe {
             SetTimer(Some(hwnd), TIMER_RECOVER, RECOVER_BACKOFF_MS, None);
@@ -322,6 +335,10 @@ fn on_menu(hwnd: HWND) {
         tray::ID_SETTINGS => settings_ui::show(),
         tray::ID_UPDATE if ready.is_some() => restart(hwnd),
         tray::ID_UPDATE => check_update(true),
+        tray::ID_LOGS => {
+            let _ = std::fs::create_dir_all(settings::dir());
+            util::open(&settings::dir().to_string_lossy());
+        }
         tray::ID_EXIT => quit(hwnd),
         _ => {}
     }
@@ -375,7 +392,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             return LRESULT(0);
         }
         // 모니터 추가/해상도/배율 변경: 연달아 오므로 잠시 기다렸다 한 번만
-        WM_DISPLAYCHANGE => schedule_refresh(1500),
+        WM_DISPLAYCHANGE => {
+            log!("디스플레이 구성 변경");
+            schedule_refresh(1500)
+        }
         WM_TIMER if wparam.0 == TIMER_REFRESH => {
             let _ = KillTimer(Some(hwnd), TIMER_REFRESH);
             wall::refresh();
@@ -387,13 +407,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_TIMER if wparam.0 == TIMER_RESUMED => {
             let _ = KillTimer(Some(hwnd), TIMER_RESUMED);
+            log!("절전 복귀 후 새로고침");
             wall::go_home_all();
             return LRESULT(0);
         }
         WM_WTSSESSION_CHANGE => {
             match wparam.0 as u32 {
-                WTS_SESSION_LOCK => wall::set_locked(true),
-                WTS_SESSION_UNLOCK => wall::set_locked(false),
+                WTS_SESSION_LOCK => {
+                    log!("화면 잠금");
+                    wall::set_locked(true)
+                }
+                WTS_SESSION_UNLOCK => {
+                    log!("화면 잠금 해제");
+                    wall::set_locked(false)
+                }
                 _ => {}
             }
             return LRESULT(0);
@@ -404,6 +431,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let p = &*(lparam.0 as *const POWERBROADCAST_SETTING);
                     if p.PowerSetting == GUID_CONSOLE_DISPLAY_STATE && p.DataLength >= 1 {
                         // 0 = 꺼짐, 1 = 켜짐, 2 = 어둡게
+                        log!("디스플레이 상태 {}", p.Data[0]);
                         wall::set_display_off(p.Data[0] == 0);
                     }
                 }
@@ -432,6 +460,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     // Explorer 가 재시작되면 WorkerW 와 함께 배경화면 창도 사라지므로 트레이 아이콘과 배경화면을 다시 만든다
     let taskbar_created = TASKBAR_CREATED.with(|t| t.get());
     if taskbar_created != 0 && msg == taskbar_created {
+        log!("탐색기 다시 시작 감지");
         tray::add(hwnd);
         schedule_refresh(2000);
         return LRESULT(0);

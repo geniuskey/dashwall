@@ -2,6 +2,7 @@
 
 mod app;
 mod desktop;
+mod log;
 mod login;
 mod settings;
 mod settings_ui;
@@ -21,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::MB_ICONERROR;
 fn main() {
     // 콘솔이 없으므로 패닉은 메시지 박스로 알린다.
     std::panic::set_hook(Box::new(|info| {
+        log!("패닉: {info}");
         util::message_box(None, &format!("예기치 못한 오류로 종료합니다.\n\n{info}"), MB_ICONERROR);
     }));
 
@@ -51,10 +53,17 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
+    log!(
+        "시작 v{} {}{}",
+        updater::VERSION,
+        std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
+        if restarted { " (업데이트 후 다시 시작)" } else { "" }
+    );
     updater::cleanup();
 
     app::run();
 
+    log!("종료{}", if app::restart_requested() { " (다시 시작)" } else { "" });
     if app::restart_requested() {
         unsafe {
             if let Ok(h) = mutex {

@@ -121,6 +121,7 @@ fn load() -> Settings {
             // 기본값으로 시작하면 다음 저장 때 원래 설정을 덮어쓰므로 먼저 따로 남겨 둔다
             let backup = dir().join("settings.json.bak");
             let kept = std::fs::copy(file(), &backup).is_ok();
+            crate::log!("settings.json 을 읽지 못함 (백업 {}): {e}", if kept { "함" } else { "실패" });
             LOAD_ERROR.with(|l| {
                 *l.borrow_mut() = Some(if kept {
                     "설정 파일이 손상되어 기본값으로 시작합니다. 원래 파일은 settings.json.bak 에 있습니다.".into()

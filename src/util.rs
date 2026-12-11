@@ -11,6 +11,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use std::cell::RefCell;
 
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
 thread_local! {
     static ICONS: RefCell<Vec<(i32, HICON)>> = const { RefCell::new(Vec::new()) };
 }
@@ -78,6 +81,14 @@ pub fn scale(hwnd: Option<HWND>) -> f64 {
         1.0
     } else {
         dpi as f64 / 96.0
+    }
+}
+
+/// 파일·폴더·URL 을 기본 프로그램으로 연다
+pub fn open(target: &str) {
+    let target = HSTRING::from(target);
+    unsafe {
+        ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL);
     }
 }
 

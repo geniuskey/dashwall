@@ -14,7 +14,7 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::{app, desktop, settings, util, web};
+use crate::{app, desktop, log, settings, util, web};
 
 const CLASS: PCWSTR = w!("DashWallWallpaper");
 const TIMER_RELOAD: usize = 1;
@@ -108,8 +108,18 @@ pub fn rebuild() {
 
     let monitors = desktop::monitors();
     LAST_MONITORS.with(|m| *m.borrow_mut() = monitors.clone());
+    log!("배경화면 만들기: 모니터 {}개", monitors.len());
     for m in &monitors {
-        if let Some(url) = s.url_for(m) {
+        let url = s.url_for(m);
+        log!(
+            "  {} {}x{}{} → {}",
+            m.id,
+            m.width(),
+            m.height(),
+            if m.primary { " (주)" } else { "" },
+            url.as_deref().unwrap_or("표시 안 함")
+        );
+        if let Some(url) = url {
             create(host, m.rect, url, &s);
         }
     }
@@ -185,14 +195,17 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: S
         }
     });
     web::on_navigation_completed(&webview, move |ok, status| on_navigation_completed(hwnd, ok, status));
-    web::on_process_failed(&webview, |kind| match kind {
-        // 브라우저 프로세스가 죽으면 이 환경의 모든 WebView2 가 쓸모없어진다
-        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => app::recover(true),
-        // 렌더러가 죽거나 멈추면 화면이 하얗게 굳는다
-        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
-        | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => app::recover(false),
-        // GPU 등 나머지는 WebView2 가 알아서 다시 띄운다
-        _ => {}
+    web::on_process_failed(&webview, |kind| {
+        log!("WebView2 ProcessFailed (kind {})", kind.0);
+        match kind {
+            // 브라우저 프로세스가 죽으면 이 환경의 모든 WebView2 가 쓸모없어진다
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => app::recover(true),
+            // 렌더러가 죽거나 멈추면 화면이 하얗게 굳는다
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+            | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => app::recover(false),
+            // GPU 등 나머지는 WebView2 가 알아서 다시 띄운다
+            _ => {}
+        }
     });
 
     WALLS.with(|w| {
@@ -219,6 +232,7 @@ fn on_navigation_completed(hwnd: HWND, ok: bool, status: COREWEBVIEW2_WEB_ERROR_
         if !ok {
             // 부팅 직후 네트워크/VPN 이 아직 안 붙은 경우 등: 잠시 후 재시도
             if status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+                log!("페이지를 열지 못함 (WebErrorStatus {}), 30초 뒤 재시도", status.0);
                 SetTimer(Some(hwnd), TIMER_RETRY, 30_000, None);
             }
             return;

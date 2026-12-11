@@ -17,6 +17,7 @@ pub const ID_SETTINGS: usize = 103;
 pub const ID_EXIT: usize = 104;
 pub const ID_INTERACT: usize = 105;
 pub const ID_UPDATE: usize = 106;
+pub const ID_LOGS: usize = 107;
 
 fn data(hwnd: HWND) -> NOTIFYICONDATAW {
     NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() }
@@ -67,6 +68,7 @@ pub fn show_menu(hwnd: HWND, paused: bool, update_ready: Option<&str>) -> usize 
             None => format!("업데이트 확인 (현재 v{})", updater::VERSION),
         });
         let _ = AppendMenuW(menu, MF_STRING, ID_UPDATE, PCWSTR(update.as_ptr()));
+        let _ = AppendMenuW(menu, MF_STRING, ID_LOGS, w!("로그 폴더 열기"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, ID_EXIT, w!("종료"));
         // 더블클릭 동작(설정)을 굵게 표시
