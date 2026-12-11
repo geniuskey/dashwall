@@ -27,6 +27,8 @@ pub struct Settings {
     pub interactive_timeout_seconds: u32,
     /// GitHub Release 에 새 버전이 나오면 받아서 설치
     pub auto_update: bool,
+    /// 배경화면이 가려져 있으면(전체 화면·최대화 창, 화면 잠금, 디스플레이 꺼짐) 대시보드를 멈춘다
+    pub pause_when_hidden: bool,
     /// 모니터별 설정. 목록에 없는 모니터는 주 모니터이거나 AllMonitors 면 기본 URL 을 표시.
     pub monitors: Vec<MonitorSetting>,
 }
@@ -54,6 +56,7 @@ impl Default for Settings {
             browser_arguments: String::new(),
             interactive_timeout_seconds: 60,
             auto_update: true,
+            pause_when_hidden: true,
             monitors: Vec::new(),
         }
     }
@@ -300,7 +303,7 @@ mod tests {
         assert_eq!(s.url, "https://a.b");
         assert_eq!(s.zoom_percent, 400);
         assert_eq!(s.reload_minutes, 1440);
-        assert!(s.hide_scrollbars && s.auto_update);
+        assert!(s.hide_scrollbars && s.auto_update && s.pause_when_hidden);
         assert_eq!(s.interactive_timeout_seconds, 60);
         assert!(parse("{\"Url\":").is_err());
         assert!(parse("").is_err());

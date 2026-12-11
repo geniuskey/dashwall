@@ -45,6 +45,12 @@ URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕
 
 세션이 만료돼 SSO 페이지로 넘어가면 트레이 알림이 뜨고, 알림을 클릭하면 로그인 창이 열린다.
 
+### 가려져 있을 때 멈추기
+
+그 모니터에서 쓰고 있는 창이 최대화·전체 화면이라 배경화면이 보이지 않거나, 화면이 잠기거나 디스플레이가 꺼지면 대시보드를 멈춰 CPU·GPU·배터리를 아낀다.
+페이지 상태는 그대로 남아 있어 다시 보이면 바로 이어지고, 멈춘 사이에 새로고침 주기가 지났으면 그때 한 번 새로고침한다.
+절전에서 깨어나면 10초 뒤 한 번 새로고침한다. 설정의 `가려져 있을 때 멈추기`로 끌 수 있다.
+
 ### 자동 업데이트
 
 시작 1분 뒤와 그 뒤 6시간마다 GitHub 의 최신 Release 를 확인한다. 새 버전이 있으면 `DashWall.exe` 를 받아 실행 파일을 바꿔 두고 트레이 알림을 띄운다.
@@ -67,6 +73,7 @@ URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕
 | HideScrollbars | true | 스크롤바 숨김 |
 | PersistSessionCookies | true | 로그인 완료 시 세션 쿠키에 만료일(PersistDays)을 붙여 재부팅 후에도 유지 |
 | AutoUpdate | true | 새 버전 자동 업데이트 |
+| PauseWhenHidden | true | 배경화면이 가려져 있으면(전체 화면·최대화 창, 화면 잠금, 디스플레이 꺼짐) 대시보드를 멈춤 |
 | InteractiveTimeoutSeconds | 60 | 조작 모드에서 입력이 없으면 배경화면으로 돌아가는 시간(초) |
 | BrowserArguments | | WebView2 추가 인자. 사내 Windows 통합 인증(NTLM/Kerberos)이 자동으로 안 되면 `--auth-server-allowlist=*.corp.example.com` |
 

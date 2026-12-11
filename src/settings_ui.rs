@@ -52,6 +52,7 @@ button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
 <div id="mons"></div>
 <label class="check"><input type="checkbox" id="all"> 새로 연결되는 모니터에도 기본 URL 표시</label>
 <label class="check"><input type="checkbox" id="scroll"> 스크롤바 숨기기</label>
+<label class="check"><input type="checkbox" id="pause"> 가려져 있을 때 멈추기 (전체 화면·최대화 창, 화면 잠금 — 배터리 절약)</label>
 <label class="check"><input type="checkbox" id="persist"> 로그인 유지 (재부팅 후에도 다시 로그인하지 않음)</label>
 <label class="check"><input type="checkbox" id="auto"> Windows 시작 시 자동 실행</label>
 <label class="check"><input type="checkbox" id="update"> 새 버전 자동 업데이트</label>
@@ -63,7 +64,7 @@ button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
 <script>
 const S = __DATA__;
 url.value = S.Url; reload.value = S.ReloadMinutes; zoom.value = S.ZoomPercent; idle.value = S.InteractiveTimeoutSeconds;
-all.checked = S.AllMonitors; scroll.checked = S.HideScrollbars; persist.checked = S.PersistSessionCookies;
+all.checked = S.AllMonitors; scroll.checked = S.HideScrollbars; pause.checked = S.PauseWhenHidden; persist.checked = S.PersistSessionCookies;
 auto.checked = S.Autostart; update.checked = S.AutoUpdate; args.value = S.BrowserArguments;
 const known = Object.fromEntries((S.Monitors || []).map(m => [m.Id, m]));
 // Windows 디스플레이 설정처럼 모니터 배치를 축소해서 그린다 (좌표는 물리 픽셀, 주 모니터 왼쪽 위가 0,0)
@@ -120,7 +121,7 @@ const post = o => chrome.webview.postMessage(JSON.stringify(o));
 save.onclick = () => post({cmd:'save', autostart: auto.checked, data: {...S, Monitors: monitorSettings(),
   Url: url.value, ReloadMinutes: Math.max(0, parseInt(reload.value) || 0), ZoomPercent: parseInt(zoom.value) || 100,
   InteractiveTimeoutSeconds: parseInt(idle.value) || 60,
-  AllMonitors: all.checked, AutoUpdate: update.checked, HideScrollbars: scroll.checked, PersistSessionCookies: persist.checked,
+  AllMonitors: all.checked, AutoUpdate: update.checked, HideScrollbars: scroll.checked, PauseWhenHidden: pause.checked, PersistSessionCookies: persist.checked,
   BrowserArguments: args.value}});
 cancel.onclick = () => post({cmd:'cancel'});
 document.addEventListener('keydown', e => { if (e.key === 'Enter') save.click(); if (e.key === 'Escape') cancel.click(); });

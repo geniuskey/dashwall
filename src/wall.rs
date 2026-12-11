@@ -3,10 +3,14 @@
 use std::cell::{Cell, RefCell};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use windows::core::Interface;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{GetStockObject, BLACK_BRUSH, HBRUSH};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, GetStockObject, MonitorFromRect, BLACK_BRUSH, HBRUSH, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -53,6 +57,10 @@ struct Wall {
     url: String,
     controller: Option<ICoreWebView2Controller>,
     webview: Option<ICoreWebView2>,
+    /// 가려져 있어서 WebView2 를 숨기고 멈춰 둔 상태
+    hidden: bool,
+    /// 숨겨 둔 사이에 새로고침할 때가 됐다 (다시 보일 때 새로고침)
+    stale: bool,
 }
 
 thread_local! {
@@ -60,6 +68,9 @@ thread_local! {
     static LAST_MONITORS: RefCell<Vec<desktop::Monitor>> = const { RefCell::new(Vec::new()) };
     /// 조작 모드인 배경화면 창
     static INTERACTIVE: Cell<Option<HWND>> = const { Cell::new(None) };
+    /// 화면 잠금 / 디스플레이 꺼짐
+    static LOCKED: Cell<bool> = const { Cell::new(false) };
+    static DISPLAY_OFF: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn register() {
@@ -130,7 +141,18 @@ fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
         app::report_error("배경화면 창을 만들지 못했습니다.");
         return;
     };
-    WALLS.with(|w| w.borrow_mut().push(Wall { hwnd, host, rect, url: url.clone(), controller: None, webview: None }));
+    WALLS.with(|w| {
+        w.borrow_mut().push(Wall {
+            hwnd,
+            host,
+            rect,
+            url: url.clone(),
+            controller: None,
+            webview: None,
+            hidden: false,
+            stale: false,
+        })
+    });
 
     let s = s.clone();
     web::create_controller(hwnd, move |controller| on_controller(hwnd, controller, url, s));
@@ -232,6 +254,18 @@ fn go_home(hwnd: HWND) {
     if is_interactive(hwnd) {
         return; // 조작 중에는 새로고침하지 않는다
     }
+    // 가려져 있는 동안은 미뤘다가 다시 보일 때 한 번만
+    let hidden = WALLS.with(|w| {
+        let mut w = w.borrow_mut();
+        let wall = w.iter_mut().find(|x| x.hwnd == hwnd);
+        wall.map(|x| {
+            x.stale |= x.hidden;
+            x.hidden
+        })
+    });
+    if hidden == Some(true) {
+        return;
+    }
     if let (Some(wv), Some(url)) = (webview_of(hwnd), url_of(hwnd)) {
         web::navigate(&wv, &url);
     }
@@ -242,6 +276,114 @@ pub fn go_home_all() {
     for h in hwnds {
         go_home(h);
     }
+}
+
+// ---------- 가려졌을 때 멈추기 ----------
+//
+// 배경화면이 보이지 않는 동안(전체 화면·최대화 창, 화면 잠금, 디스플레이 꺼짐) WebView2 를 숨기고
+// 렌더러를 멈춰 CPU·GPU·배터리를 아낀다. 페이지 상태는 그대로 남아 다시 보이면 바로 이어진다.
+
+pub fn set_locked(locked: bool) {
+    LOCKED.with(|l| l.set(locked));
+    update_visibility();
+}
+
+pub fn set_display_off(off: bool) {
+    DISPLAY_OFF.with(|d| d.set(off));
+    update_visibility();
+}
+
+/// 주기적으로, 그리고 상태가 바뀔 때 호출
+pub fn update_visibility() {
+    let pause = settings::get().pause_when_hidden;
+    let all_hidden = pause && (LOCKED.with(|l| l.get()) || DISPLAY_OFF.with(|d| d.get()));
+    let cover = if pause && !all_hidden { covering_window() } else { None };
+    let changes: Vec<(HWND, bool)> = WALLS.with(|w| {
+        w.borrow()
+            .iter()
+            .filter(|x| x.controller.is_some())
+            .filter_map(|x| {
+                let hide = !is_interactive(x.hwnd)
+                    && (all_hidden || cover.as_ref().is_some_and(|c| contains(c, &work_area(&x.rect))));
+                (hide != x.hidden).then_some((x.hwnd, hide))
+            })
+            .collect()
+    });
+    for (hwnd, hide) in changes {
+        set_hidden(hwnd, hide);
+    }
+}
+
+fn set_hidden(hwnd: HWND, hide: bool) {
+    let stale = WALLS.with(|w| {
+        let mut w = w.borrow_mut();
+        let x = w.iter_mut().find(|x| x.hwnd == hwnd)?;
+        x.hidden = hide;
+        Some(std::mem::take(&mut x.stale))
+    });
+    let (Some(controller), Some(webview)) = (controller_of(hwnd), webview_of(hwnd)) else { return };
+    unsafe {
+        let _ = controller.SetIsVisible(!hide);
+        if hide {
+            // 숨긴 뒤에만 멈출 수 있다. 다시 보이게 하면 저절로 깨어난다.
+            if let Ok(wv3) = webview.cast::<ICoreWebView2_3>() {
+                let _ = wv3.TrySuspend(&webview2_com::TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+            }
+        }
+    }
+    if !hide && stale == Some(true) {
+        go_home(hwnd);
+    }
+}
+
+/// 사용자가 쓰고 있는(포그라운드) 창이 덮고 있는 영역. 바탕화면·작업 표시줄·작업 보기·DashWall 창은 제외.
+fn covering_window() -> Option<RECT> {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() || IsIconic(fg).as_bool() || !IsWindowVisible(fg).as_bool() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == GetCurrentProcessId() {
+            return None;
+        }
+        let mut class = [0u16; 64];
+        let len = GetClassNameW(fg, &mut class) as usize;
+        let class = String::from_utf16_lossy(&class[..len]);
+        const SHELL: [&str; 7] = [
+            "Progman",
+            "WorkerW",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "MultitaskingViewFrame",        // Alt+Tab, 작업 보기 (Windows 10)
+            "XamlExplorerHostIslandWindow", // Alt+Tab, 작업 보기 (Windows 11)
+            "ForegroundStaging",
+        ];
+        if SHELL.contains(&class.as_str()) {
+            return None;
+        }
+        let mut r = RECT::default();
+        GetWindowRect(fg, &mut r).ok()?;
+        Some(r)
+    }
+}
+
+/// 모니터의 작업 영역 (작업 표시줄 제외). 최대화한 창은 이 영역을 덮는다.
+fn work_area(monitor: &RECT) -> RECT {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let m = MonitorFromRect(monitor, MONITOR_DEFAULTTONEAREST);
+        if GetMonitorInfoW(m, &mut info).as_bool() {
+            info.rcWork
+        } else {
+            *monitor
+        }
+    }
+}
+
+fn contains(outer: &RECT, inner: &RECT) -> bool {
+    outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom
 }
 
 // ---------- 조작 모드 (Ctrl+Alt+D) ----------
@@ -278,6 +420,7 @@ fn enter_interactive() {
     let Some((hwnd, r)) = wall_under_cursor() else { return };
     let Some(controller) = controller_of(hwnd) else { return };
     INTERACTIVE.with(|i| i.set(Some(hwnd)));
+    set_hidden(hwnd, false);
     unsafe {
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         SetWindowLongPtrW(hwnd, GWL_STYLE, (style & !(WS_CHILD.0 as isize)) | WS_POPUP.0 as isize);

@@ -3,9 +3,11 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::core::{w, GUID, PCWSTR};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::HBRUSH;
+use windows::Win32::System::Power::{RegisterPowerSettingNotification, POWERBROADCAST_SETTING};
+use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_ESCAPE,
 };
@@ -19,6 +21,15 @@ const WM_COMMAND_LATER: u32 = WM_APP + 2;
 const TIMER_REFRESH: usize = 1;
 const TIMER_UPDATE: usize = 2;
 const TIMER_RECOVER: usize = 3;
+const TIMER_VISIBILITY: usize = 4;
+const TIMER_RESUMED: usize = 5;
+
+/// 배경화면이 가려졌는지 확인하는 주기
+const VISIBILITY_MS: u32 = 1000;
+/// 절전에서 깨어난 뒤 새로고침까지 (네트워크·VPN 이 다시 붙을 시간)
+const RESUMED_DELAY_MS: u32 = 10_000;
+/// 디스플레이 켜짐/꺼짐 알림 (GUID_CONSOLE_DISPLAY_STATE)
+const GUID_CONSOLE_DISPLAY_STATE: GUID = GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
 
 /// WebView2 프로세스가 죽은 뒤 다시 만들기까지 (같은 사고로 이벤트가 여러 번 오므로 모아서 한 번)
 const RECOVER_DELAY_MS: u32 = 3000;
@@ -126,6 +137,11 @@ pub fn run() {
     }
     unsafe {
         SetTimer(Some(hwnd), TIMER_UPDATE, UPDATE_FIRST_MS, None);
+        SetTimer(Some(hwnd), TIMER_VISIBILITY, VISIBILITY_MS, None);
+        // 화면 잠금(WM_WTSSESSION_CHANGE), 디스플레이 꺼짐(WM_POWERBROADCAST) 알림 받기
+        let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
+        let _ =
+            RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
     }
 
     let mut msg = MSG::default();
@@ -364,6 +380,40 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let _ = KillTimer(Some(hwnd), TIMER_REFRESH);
             wall::refresh();
             return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == TIMER_VISIBILITY => {
+            wall::update_visibility();
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == TIMER_RESUMED => {
+            let _ = KillTimer(Some(hwnd), TIMER_RESUMED);
+            wall::go_home_all();
+            return LRESULT(0);
+        }
+        WM_WTSSESSION_CHANGE => {
+            match wparam.0 as u32 {
+                WTS_SESSION_LOCK => wall::set_locked(true),
+                WTS_SESSION_UNLOCK => wall::set_locked(false),
+                _ => {}
+            }
+            return LRESULT(0);
+        }
+        WM_POWERBROADCAST => {
+            match wparam.0 as u32 {
+                PBT_POWERSETTINGCHANGE if lparam.0 != 0 => {
+                    let p = &*(lparam.0 as *const POWERBROADCAST_SETTING);
+                    if p.PowerSetting == GUID_CONSOLE_DISPLAY_STATE && p.DataLength >= 1 {
+                        // 0 = 꺼짐, 1 = 켜짐, 2 = 어둡게
+                        wall::set_display_off(p.Data[0] == 0);
+                    }
+                }
+                // 잠든 사이 끊긴 연결(웹소켓 등)을 되살리도록 깨어나면 한 번 새로고침
+                PBT_APMRESUMEAUTOMATIC => {
+                    SetTimer(Some(hwnd), TIMER_RESUMED, RESUMED_DELAY_MS, None);
+                }
+                _ => {}
+            }
+            return LRESULT(1);
         }
         WM_TIMER if wparam.0 == TIMER_RECOVER => {
             on_recover_timer(hwnd);
