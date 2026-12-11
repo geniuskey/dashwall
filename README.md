@@ -2,8 +2,8 @@
 
 <p>
   <img src="assets/dashwall-preview.png" alt="DashWall 아이콘" width="400" align="top">
-  <a href="https://github.com/geniuskey/wallpaper/releases/latest/download/DashWall.exe"><img src="https://img.shields.io/github/v/release/geniuskey/wallpaper?label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&logo=windows&style=for-the-badge&color=0067c0" alt="다운로드" align="top"></a>
-  <a href="https://github.com/geniuskey/wallpaper/releases"><img src="https://img.shields.io/github/downloads/geniuskey/wallpaper/total?style=for-the-badge" alt="다운로드 수" align="top"></a>
+  <a href="https://github.com/geniuskey/dashwall/releases/latest/download/DashWall.exe"><img src="https://img.shields.io/github/v/release/geniuskey/dashwall?label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&logo=windows&style=for-the-badge&color=0067c0" alt="다운로드" align="top"></a>
+  <a href="https://github.com/geniuskey/dashwall/releases"><img src="https://img.shields.io/github/downloads/geniuskey/dashwall/total?style=for-the-badge" alt="다운로드 수" align="top"></a>
 </p>
 
 URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕화면 배경으로 띄워 두는 도구.
@@ -13,9 +13,9 @@ URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕
 
 ## 다운로드
 
-**[⬇ DashWall.exe 최신 버전 받기](https://github.com/geniuskey/wallpaper/releases/latest/download/DashWall.exe)** (Windows 10/11 x64, 설치 없이 실행)
+**[⬇ DashWall.exe 최신 버전 받기](https://github.com/geniuskey/dashwall/releases/latest/download/DashWall.exe)** (Windows 10/11 x64, 설치 없이 실행)
 
-이전 버전과 변경 내역은 [Releases](https://github.com/geniuskey/wallpaper/releases) 에 있다. 한 번 실행하면 이후 새 버전은 [자동 업데이트](#자동-업데이트)된다.
+이전 버전과 변경 내역은 [Releases](https://github.com/geniuskey/dashwall/releases) 에 있다. 한 번 실행하면 이후 새 버전은 [자동 업데이트](#자동-업데이트)된다.
 
 ## 사용법
 

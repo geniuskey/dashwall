@@ -26,8 +26,8 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const LATEST_URL: &str = "https://github.com/geniuskey/wallpaper/releases/latest";
-const DOWNLOAD_URL: &str = "https://github.com/geniuskey/wallpaper/releases/download";
+const LATEST_URL: &str = "https://github.com/geniuskey/dashwall/releases/latest";
+const DOWNLOAD_URL: &str = "https://github.com/geniuskey/dashwall/releases/download";
 const ASSET: &str = "DashWall.exe";
 /// `sha256sum` 형식 ("<64자리 16진수>  DashWall.exe")
 const CHECKSUM: &str = "DashWall.exe.sha256";
