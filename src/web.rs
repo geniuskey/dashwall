@@ -1,0 +1,278 @@
+//! WebView2 헬퍼. 모든 창이 하나의 환경(= 같은 프로필, 같은 브라우저 프로세스)을 공유하므로
+//! 로그인 창에서 받은 쿠키/세션이 배경화면에 그대로 적용된다.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::*;
+use windows::core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+use crate::{settings, util};
+
+thread_local! {
+    static ENV: RefCell<Option<ICoreWebView2Environment>> = const { RefCell::new(None) };
+}
+
+/// 시작 시 한 번 (메시지 루프 시작 전, 동기)
+pub fn init_environment(browser_arguments: &str) -> std::result::Result<(), String> {
+    let udf = HSTRING::from(settings::dir().join("WebView2").to_string_lossy().as_ref());
+    let options = CoreWebView2EnvironmentOptions::default();
+    unsafe {
+        options.set_additional_browser_arguments(browser_arguments.to_string());
+        // Entra ID(Azure AD) 계정으로 로그인된 PC 라면 SSO 가 자동으로 되도록
+        options.set_allow_single_sign_on_using_os_primary_account(true);
+    }
+    let options: ICoreWebView2EnvironmentOptions = options.into();
+
+    let (tx, rx) = mpsc::channel();
+    CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
+        Box::new(move |handler| unsafe {
+            CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), PCWSTR(udf.as_ptr()), &options, &handler)
+                .map_err(webview2_com::Error::WindowsError)
+        }),
+        Box::new(move |result, env| {
+            result?;
+            let _ = tx.send(env);
+            Ok(())
+        }),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+
+    let env = rx.recv().ok().flatten().ok_or_else(|| "WebView2 환경을 만들지 못했습니다.".to_string())?;
+    ENV.with(|e| *e.borrow_mut() = Some(env));
+    Ok(())
+}
+
+/// hwnd 안에 WebView2 를 비동기로 만든다. 실패하면 None.
+pub fn create_controller(hwnd: HWND, done: impl FnOnce(Option<ICoreWebView2Controller>) + 'static) {
+    let Some(env) = ENV.with(|e| e.borrow().clone()) else {
+        done(None);
+        return;
+    };
+    let done = once(done);
+    let done2 = done.clone();
+    let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |result, controller| {
+        call_once(&done2, if result.is_ok() { controller } else { None });
+        Ok(())
+    }));
+    if unsafe { env.CreateCoreWebView2Controller(hwnd, &handler) }.is_err() {
+        call_once(&done, None);
+    }
+}
+
+type Once<T> = Rc<Cell<Option<Box<dyn FnOnce(T)>>>>;
+
+fn once<T>(f: impl FnOnce(T) + 'static) -> Once<T> {
+    Rc::new(Cell::new(Some(Box::new(f))))
+}
+
+fn call_once<T>(f: &Once<T>, arg: T) {
+    if let Some(f) = f.take() {
+        f(arg);
+    }
+}
+
+pub fn set_bounds(controller: &ICoreWebView2Controller, rect: RECT) {
+    unsafe {
+        let _ = controller.SetBounds(rect);
+    }
+}
+
+/// 컨트롤러를 창의 클라이언트 영역 전체로
+pub fn fit(controller: &ICoreWebView2Controller, hwnd: HWND) {
+    let mut rect = RECT::default();
+    unsafe {
+        let _ = GetClientRect(hwnd, &mut rect);
+    }
+    set_bounds(controller, rect);
+}
+
+pub fn set_background(controller: &ICoreWebView2Controller, r: u8, g: u8, b: u8) {
+    if let Ok(c2) = controller.cast::<ICoreWebView2Controller2>() {
+        unsafe {
+            let _ = c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: r, G: g, B: b });
+        }
+    }
+}
+
+/// 배경화면/툴바용: 우클릭 메뉴, 단축키, 개발자 도구, alert() 등 전부 끔
+pub fn lock_down(webview: &ICoreWebView2) {
+    unsafe {
+        if let Ok(s) = webview.Settings() {
+            let _ = s.SetAreDefaultContextMenusEnabled(false);
+            let _ = s.SetAreDefaultScriptDialogsEnabled(false);
+            let _ = s.SetAreDevToolsEnabled(false);
+            let _ = s.SetIsStatusBarEnabled(false);
+            let _ = s.SetIsZoomControlEnabled(false);
+            if let Ok(s3) = s.cast::<ICoreWebView2Settings3>() {
+                let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
+            }
+        }
+    }
+}
+
+pub fn navigate(webview: &ICoreWebView2, url: &str) {
+    let url = HSTRING::from(url);
+    unsafe {
+        let _ = webview.Navigate(PCWSTR(url.as_ptr()));
+    }
+}
+
+pub fn navigate_to_string(webview: &ICoreWebView2, html: &str) {
+    let html = HSTRING::from(html);
+    unsafe {
+        let _ = webview.NavigateToString(PCWSTR(html.as_ptr()));
+    }
+}
+
+pub fn source(webview: &ICoreWebView2) -> String {
+    let mut p = PWSTR::null();
+    unsafe {
+        if webview.Source(&mut p).is_err() {
+            return String::new();
+        }
+    }
+    util::take_pwstr(p)
+}
+
+pub fn post_json(webview: &ICoreWebView2, json: &str) {
+    let json = HSTRING::from(json);
+    unsafe {
+        let _ = webview.PostWebMessageAsJson(PCWSTR(json.as_ptr()));
+    }
+}
+
+/// 문서가 만들어질 때마다 실행할 스크립트를 등록하고, 등록이 끝나면 then 을 호출
+pub fn add_script(webview: &ICoreWebView2, js: &str, then: impl FnOnce() + 'static) {
+    let js = HSTRING::from(js);
+    let then = once(move |_: ()| then());
+    let then2 = then.clone();
+    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, _| {
+        call_once(&then2, ());
+        Ok(())
+    }));
+    if unsafe { webview.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), &handler) }.is_err() {
+        call_once(&then, ());
+    }
+}
+
+/// 페이지 로드 완료: (성공 여부, 오류 상태)
+pub fn on_navigation_completed(webview: &ICoreWebView2, mut f: impl FnMut(bool, COREWEBVIEW2_WEB_ERROR_STATUS) + 'static) {
+    let handler = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            let mut ok = BOOL(0);
+            let mut status = COREWEBVIEW2_WEB_ERROR_STATUS(0);
+            unsafe {
+                let _ = args.IsSuccess(&mut ok);
+                let _ = args.WebErrorStatus(&mut status);
+            }
+            f(ok.as_bool(), status);
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe {
+        let _ = webview.add_NavigationCompleted(&handler, &mut token);
+    }
+}
+
+pub fn on_source_changed(webview: &ICoreWebView2, mut f: impl FnMut(String) + 'static) {
+    let handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
+        if let Some(sender) = sender {
+            f(source(&sender));
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe {
+        let _ = webview.add_SourceChanged(&handler, &mut token);
+    }
+}
+
+/// 페이지에서 chrome.webview.postMessage(문자열) 로 보낸 메시지
+pub fn on_message(webview: &ICoreWebView2, mut f: impl FnMut(String) + 'static) {
+    let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            let mut p = PWSTR::null();
+            if unsafe { args.TryGetWebMessageAsString(&mut p) }.is_ok() {
+                f(util::take_pwstr(p));
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe {
+        let _ = webview.add_WebMessageReceived(&handler, &mut token);
+    }
+}
+
+pub fn block_new_windows(webview: &ICoreWebView2) {
+    let handler = NewWindowRequestedEventHandler::create(Box::new(|_, args| {
+        if let Some(args) = args {
+            unsafe {
+                let _ = args.SetHandled(true);
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe {
+        let _ = webview.add_NewWindowRequested(&handler, &mut token);
+    }
+}
+
+/// 세션 쿠키(만료일 없음)는 브라우저 프로세스가 끝나면 사라진다.
+/// 배경화면은 재부팅 후에도 로그인 상태여야 하므로 만료일을 붙여 영구 쿠키로 바꾼다.
+pub fn persist_session_cookies(webview: &ICoreWebView2, days: u32, done: impl FnOnce() + 'static) {
+    let done = once(move |_: ()| done());
+    let manager = webview.cast::<ICoreWebView2_2>().and_then(|w| unsafe { w.CookieManager() });
+    let Ok(manager) = manager else {
+        call_once(&done, ());
+        return;
+    };
+    let expires = (SystemTime::now() + Duration::from_secs(days as u64 * 86_400))
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+
+    let done2 = done.clone();
+    let manager2 = manager.clone();
+    let handler = GetCookiesCompletedHandler::create(Box::new(move |result, list| {
+        if let (Ok(()), Some(list)) = (result, list) {
+            unsafe {
+                let mut count = 0u32;
+                let _ = list.Count(&mut count);
+                for i in 0..count {
+                    let Ok(cookie) = list.GetValueAtIndex(i) else { continue };
+                    let mut session = BOOL(0);
+                    let _ = cookie.IsSession(&mut session);
+                    if session.as_bool() {
+                        let _ = cookie.SetExpires(expires);
+                        let _ = manager2.AddOrUpdateCookie(&cookie);
+                    }
+                }
+            }
+        }
+        call_once(&done2, ());
+        Ok(())
+    }));
+    if unsafe { manager.GetCookies(PCWSTR::null(), &handler) }.is_err() {
+        call_once(&done, ());
+    }
+}
+
+pub fn close(controller: &ICoreWebView2Controller) {
+    unsafe {
+        let _ = controller.Close();
+    }
+}
+
+/// JSON 을 HTML <script> 안에 안전하게 넣기 위한 이스케이프
+pub fn json_for_script(value: &serde_json::Value) -> String {
+    value.to_string().replace("</", "<\\/")
+}

@@ -1,0 +1,88 @@
+//! 창을 바탕화면 아이콘 "뒤", 기본 배경 이미지 "앞"에 끼워 넣는 Win32 처리.
+//!
+//! Progman 에 0x052C 를 보내면 Explorer 가 아이콘 레이어(SHELLDLL_DefView)와 배경 이미지 사이에
+//! WorkerW 창을 만든다. 배경화면 창을 그 WorkerW 의 자식으로 만들면 배경화면이 된다.
+//!  - Windows 10 ~ 11 23H2: SHELLDLL_DefView 를 가진 최상위 창 바로 다음의 최상위 WorkerW
+//!  - Windows 11 24H2 이상: Progman 의 자식 WorkerW
+
+use windows::core::{w, BOOL, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, ScreenToClient, HDC, HMONITOR, MONITORINFO};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, FindWindowExW, FindWindowW, SendMessageTimeoutW, SystemParametersInfoW, SMTO_NORMAL,
+    SPIF_UPDATEINIFILE, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+};
+
+pub fn find_host() -> Option<HWND> {
+    unsafe {
+        let progman = FindWindowW(w!("Progman"), PCWSTR::null()).ok()?;
+        let mut result = 0usize;
+        SendMessageTimeoutW(progman, 0x052C, WPARAM(0), LPARAM(0), SMTO_NORMAL, 1000, Some(&mut result));
+        SendMessageTimeoutW(progman, 0x052C, WPARAM(0xD), LPARAM(1), SMTO_NORMAL, 1000, Some(&mut result));
+
+        // Windows 11 24H2+
+        if let Ok(worker) = FindWindowExW(Some(progman), None, w!("WorkerW"), PCWSTR::null()) {
+            return Some(worker);
+        }
+
+        // Windows 10 ~ 11 23H2
+        let mut worker = HWND::default();
+        let _ = EnumWindows(Some(find_worker), LPARAM(&mut worker as *mut HWND as isize));
+        Some(if worker.is_invalid() { progman } else { worker })
+    }
+}
+
+unsafe extern "system" fn find_worker(top: HWND, lparam: LPARAM) -> BOOL {
+    if FindWindowExW(Some(top), None, w!("SHELLDLL_DefView"), PCWSTR::null()).is_ok() {
+        if let Ok(worker) = FindWindowExW(None, Some(top), w!("WorkerW"), PCWSTR::null()) {
+            *(lparam.0 as *mut HWND) = worker;
+            return BOOL(0);
+        }
+    }
+    BOOL(1)
+}
+
+/// 화면 좌표 -> host 클라이언트 좌표
+pub fn to_client(host: HWND, x: i32, y: i32) -> (i32, i32) {
+    let mut pt = POINT { x, y };
+    unsafe {
+        let _ = ScreenToClient(host, &mut pt);
+    }
+    (pt.x, pt.y)
+}
+
+/// 모니터 영역(물리 픽셀). 주 모니터가 첫 번째.
+pub fn monitors() -> Vec<RECT> {
+    let mut list: Vec<(bool, RECT)> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(collect_monitor), LPARAM(&mut list as *mut _ as isize));
+    }
+    list.sort_by_key(|(primary, _)| !*primary);
+    list.into_iter().map(|(_, r)| r).collect()
+}
+
+unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> BOOL {
+    let list = &mut *(lparam.0 as *mut Vec<(bool, RECT)>);
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if GetMonitorInfoW(monitor, &mut info).as_bool() {
+        list.push((info.dwFlags & 1 != 0, info.rcMonitor)); // MONITORINFOF_PRIMARY
+    }
+    BOOL(1)
+}
+
+/// 배경화면 창을 떼어낸 뒤 WorkerW 에 남은 마지막 프레임을 지우고 원래 배경을 다시 그리게 한다.
+pub fn restore_wallpaper() {
+    let mut buf = [0u16; 1024];
+    unsafe {
+        if SystemParametersInfoW(
+            SPI_GETDESKWALLPAPER,
+            buf.len() as u32,
+            Some(buf.as_mut_ptr() as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok()
+        {
+            let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(buf.as_mut_ptr() as *mut _), SPIF_UPDATEINIFILE);
+        }
+    }
+}
