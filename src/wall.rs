@@ -93,6 +93,8 @@ thread_local! {
     static LAST_MONITORS: RefCell<Vec<desktop::Monitor>> = const { RefCell::new(Vec::new()) };
     /// 조작 모드인 배경화면 창
     static INTERACTIVE: Cell<Option<HWND>> = const { Cell::new(None) };
+    /// 조작 모드에 들어가기 전에 앞에 있던 창 (나올 때 돌려준다)
+    static PREV_FOREGROUND: Cell<Option<HWND>> = const { Cell::new(None) };
     /// 화면 잠금 / 디스플레이 꺼짐
     static LOCKED: Cell<bool> = const { Cell::new(false) };
     static DISPLAY_OFF: Cell<bool> = const { Cell::new(false) };
@@ -615,6 +617,8 @@ fn wall_under_cursor() -> Option<(HWND, RECT)> {
 fn enter_interactive() {
     let Some((hwnd, r)) = wall_under_cursor() else { return };
     let Some(controller) = controller_of(hwnd) else { return };
+    let prev = unsafe { GetForegroundWindow() };
+    PREV_FOREGROUND.with(|p| p.set((!prev.is_invalid()).then_some(prev)));
     INTERACTIVE.with(|i| i.set(Some(hwnd)));
     set_hidden(hwnd, false);
     unsafe {
@@ -667,6 +671,18 @@ pub fn exit_interactive() {
     }
     if let Some(wv) = webview_of(hwnd) {
         web::execute_script(&wv, BADGE_HIDE);
+    }
+    // Esc / Ctrl+Alt+D 로 나올 때는 아직 이 창(안의 WebView)이 포커스를 쥐고 있다. 그대로 바탕화면의
+    // 자식으로 넣으면 포커스가 배경화면 안에 남아 다음 Ctrl+Alt+D 에서 앞으로 나오지 못하므로,
+    // 붙이기 전에 원래 앞에 있던 창(없으면 바탕화면)에 포커스를 돌려준다.
+    let prev = PREV_FOREGROUND.with(|p| p.take());
+    unsafe {
+        if GetForegroundWindow() == hwnd {
+            let back = prev
+                .filter(|&w| w != hwnd && IsWindow(Some(w)).as_bool() && IsWindowVisible(w).as_bool())
+                .unwrap_or_else(|| GetShellWindow());
+            let _ = SetForegroundWindow(back);
+        }
     }
     let (x, y) = desktop::to_client(host, r.left, r.top);
     unsafe {
