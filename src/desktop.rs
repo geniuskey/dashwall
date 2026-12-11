@@ -7,7 +7,9 @@
 
 use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, ScreenToClient, HDC, HMONITOR, MONITORINFO};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, ScreenToClient, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, SendMessageTimeoutW, SystemParametersInfoW, SMTO_NORMAL,
     SPIF_UPDATEINIFILE, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
@@ -51,21 +53,45 @@ pub fn to_client(host: HWND, x: i32, y: i32) -> (i32, i32) {
     (pt.x, pt.y)
 }
 
-/// 모니터 영역(물리 픽셀). 주 모니터가 첫 번째.
-pub fn monitors() -> Vec<RECT> {
-    let mut list: Vec<(bool, RECT)> = Vec::new();
+#[derive(Clone, Debug, PartialEq)]
+pub struct Monitor {
+    /// Windows 디스플레이 이름 (예: \\.\DISPLAY1)
+    pub id: String,
+    /// 모니터 영역 (화면 좌표, 물리 픽셀)
+    pub rect: RECT,
+    pub primary: bool,
+}
+
+impl Monitor {
+    pub fn width(&self) -> i32 {
+        self.rect.right - self.rect.left
+    }
+    pub fn height(&self) -> i32 {
+        self.rect.bottom - self.rect.top
+    }
+}
+
+/// 연결된 모니터. 주 모니터가 첫 번째, 나머지는 왼쪽→오른쪽, 위→아래 순.
+pub fn monitors() -> Vec<Monitor> {
+    let mut list: Vec<Monitor> = Vec::new();
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(collect_monitor), LPARAM(&mut list as *mut _ as isize));
     }
-    list.sort_by_key(|(primary, _)| !*primary);
-    list.into_iter().map(|(_, r)| r).collect()
+    list.sort_by_key(|m| (!m.primary, m.rect.left, m.rect.top));
+    list
 }
 
 unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> BOOL {
-    let list = &mut *(lparam.0 as *mut Vec<(bool, RECT)>);
-    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    if GetMonitorInfoW(monitor, &mut info).as_bool() {
-        list.push((info.dwFlags & 1 != 0, info.rcMonitor)); // MONITORINFOF_PRIMARY
+    let list = &mut *(lparam.0 as *mut Vec<Monitor>);
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    if GetMonitorInfoW(monitor, &mut info as *mut MONITORINFOEXW as *mut MONITORINFO).as_bool() {
+        let len = info.szDevice.iter().position(|&c| c == 0).unwrap_or(info.szDevice.len());
+        list.push(Monitor {
+            id: String::from_utf16_lossy(&info.szDevice[..len]),
+            rect: info.monitorInfo.rcMonitor,
+            primary: info.monitorInfo.dwFlags & 1 != 0, // MONITORINFOF_PRIMARY
+        });
     }
     BOOL(1)
 }

@@ -8,7 +8,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, WHITE_BRUSH};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::{app, settings, util, web};
+use crate::{app, desktop, settings, util, web};
 
 const CLASS: PCWSTR = w!("DashWallSettings");
 
@@ -19,10 +19,14 @@ h1{font-size:18px;margin:0 0 12px}
 label.row{display:block;margin:14px 0 4px;font-weight:600}
 input[type=text],input[type=number]{width:100%;box-sizing:border-box;height:32px;padding:0 10px;border:1px solid #c8c8c8;border-radius:6px;font:inherit;background:#fff}
 input[type=number]{width:130px}
-.grid{display:flex;gap:28px}
+.grid{display:flex;gap:20px}
 .check{display:flex;gap:8px;align-items:center;margin:10px 0}
 .hint{color:#666;font-size:12px;margin-top:4px}
 .err{color:#c42b1c;min-height:20px;margin-top:10px}
+.mon{display:flex;gap:10px;align-items:center;margin:6px 0}
+.mon .name{flex:none;width:250px;display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mon input[type=text]{flex:1}
+.mon input[type=text]:disabled{background:#f0f0f0;color:#999}
 .buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
 button{height:32px;padding:0 20px;border-radius:6px;border:1px solid #c8c8c8;background:#fff;font:inherit;cursor:pointer}
 button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
@@ -33,8 +37,12 @@ button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
 <div class="grid">
   <div><label class="row" for="reload">새로고침 주기 (분, 0=안 함)</label><input type="number" id="reload" min="0" max="1440"></div>
   <div><label class="row" for="zoom">확대 비율 (%)</label><input type="number" id="zoom" min="25" max="400" step="5"></div>
+  <div><label class="row" for="idle">조작 모드 자동 해제 (초)</label><input type="number" id="idle" min="10" max="3600"></div>
 </div>
-<label class="check"><input type="checkbox" id="all"> 모든 모니터에 표시 (끄면 주 모니터만)</label>
+<div class="hint">Ctrl+Alt+D: 배경화면을 잠깐 조작 (Esc 로 복귀)</div>
+<label class="row">모니터별 설정</label>
+<div id="mons"></div>
+<label class="check"><input type="checkbox" id="all"> 새로 연결되는 모니터에도 기본 URL 표시</label>
 <label class="check"><input type="checkbox" id="scroll"> 스크롤바 숨기기</label>
 <label class="check"><input type="checkbox" id="persist"> 로그인 유지 (재부팅 후에도 다시 로그인하지 않음)</label>
 <label class="check"><input type="checkbox" id="auto"> Windows 시작 시 자동 실행</label>
@@ -45,12 +53,34 @@ button.primary{background:#0067c0;border-color:#0067c0;color:#fff}
 <div class="buttons"><button id="cancel">취소</button><button id="save" class="primary">저장</button></div>
 <script>
 const S = __DATA__;
-url.value = S.Url; reload.value = S.ReloadMinutes; zoom.value = S.ZoomPercent;
+url.value = S.Url; reload.value = S.ReloadMinutes; zoom.value = S.ZoomPercent; idle.value = S.InteractiveTimeoutSeconds;
 all.checked = S.AllMonitors; scroll.checked = S.HideScrollbars; persist.checked = S.PersistSessionCookies;
 auto.checked = S.Autostart; args.value = S.BrowserArguments;
+const known = Object.fromEntries((S.Monitors || []).map(m => [m.Id, m]));
+const rows = S.Detected.map(d => {
+  const m = known[d.Id] || {Enabled: d.Primary || S.AllMonitors, Url: ''};
+  const row = document.createElement('div');
+  row.className = 'mon';
+  row.innerHTML = '<label class="name"><input type="checkbox"><span></span></label>' +
+    '<input type="text" spellcheck="false" autocomplete="off" placeholder="비우면 기본 URL">';
+  const [cb, txt] = row.querySelectorAll('input');
+  const name = row.querySelector('span');
+  name.textContent = d.Label; name.title = d.Id;
+  cb.checked = m.Enabled; txt.value = m.Url || '';
+  txt.disabled = !cb.checked;
+  cb.onchange = () => { txt.disabled = !cb.checked; };
+  mons.appendChild(row);
+  return {d, cb, txt};
+});
+const monitorSettings = () => [
+  // 지금 연결되지 않은 모니터(노트북 도킹 해제 등)의 설정은 그대로 둔다
+  ...(S.Monitors || []).filter(m => !S.Detected.some(d => d.Id === m.Id)),
+  ...rows.map(r => ({Id: r.d.Id, Enabled: r.cb.checked, Url: r.txt.value.trim()})),
+];
 const post = o => chrome.webview.postMessage(JSON.stringify(o));
-save.onclick = () => post({cmd:'save', autostart: auto.checked, data: {...S,
+save.onclick = () => post({cmd:'save', autostart: auto.checked, data: {...S, Monitors: monitorSettings(),
   Url: url.value, ReloadMinutes: Math.max(0, parseInt(reload.value) || 0), ZoomPercent: parseInt(zoom.value) || 100,
+  InteractiveTimeoutSeconds: parseInt(idle.value) || 60,
   AllMonitors: all.checked, HideScrollbars: scroll.checked, PersistSessionCookies: persist.checked,
   BrowserArguments: args.value}});
 cancel.onclick = () => post({cmd:'cancel'});
@@ -92,8 +122,8 @@ pub fn show() {
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            (640.0 * scale) as i32,
-            (620.0 * scale) as i32,
+            (720.0 * scale) as i32,
+            (780.0 * scale) as i32,
             None,
             None,
             Some(util::instance()),
@@ -142,6 +172,19 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>) {
 
     let mut data = serde_json::to_value(settings::get()).unwrap_or_default();
     data["Autostart"] = settings::autostart_enabled().into();
+    let detected: Vec<serde_json::Value> = desktop::monitors()
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let primary = if m.primary { " (주 모니터)" } else { "" };
+            serde_json::json!({
+                "Id": m.id,
+                "Primary": m.primary,
+                "Label": format!("모니터 {}{primary} · {}×{}", i + 1, m.width(), m.height()),
+            })
+        })
+        .collect();
+    data["Detected"] = detected.into();
     web::navigate_to_string(&webview, &HTML.replace("__DATA__", &web::json_for_script(&data)));
 
     WINDOW.with(|w| {
@@ -161,6 +204,18 @@ fn on_message(hwnd: HWND, webview: &ICoreWebView2, message: &str) {
                 return;
             };
             s.url = url;
+            for m in &mut s.monitors {
+                let u = m.url.trim();
+                if u.is_empty() {
+                    continue;
+                }
+                let Some(u) = settings::normalize_url(u) else {
+                    let msg = format!("모니터별 URL 이 올바르지 않습니다: {u}");
+                    web::post_json(webview, &serde_json::json!({ "error": msg }).to_string());
+                    return;
+                };
+                m.url = u;
+            }
             if let Err(e) = settings::save(s) {
                 web::post_json(webview, &serde_json::json!({ "error": format!("저장 실패: {e}") }).to_string());
                 return;

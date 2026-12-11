@@ -13,18 +13,36 @@ URL 을 지정하면 그 웹페이지(사내 대시보드 등)를 Windows 바탕
    - 더블클릭 / `로그인 / 브라우저 열기`: 세션이 만료됐거나 페이지를 조작해야 할 때
    - `새로고침`, `일시 정지`, `설정...`, `종료`
 
+### 여러 모니터
+
+설정 창의 `모니터별 설정`에서 모니터마다 표시 여부와 URL 을 정한다. URL 을 비우면 기본 URL 을 쓴다.
+모니터마다 사이트가 다르면 로그인 창 툴바의 `대시보드 선택…` 목록에서 사이트를 골라 각각 로그인한다.
+모니터는 Windows 디스플레이 이름(`\\.\DISPLAY1` 등)으로 구분한다. 그래픽 드라이버를 다시 설치하는 등으로 이름이 바뀌면 다시 설정해야 할 수 있다.
+
+### 조작 모드 (Ctrl+Alt+D)
+
+평소 배경화면은 클릭을 받지 않는다. 필터를 바꾸거나 스크롤하고 싶으면 `Ctrl+Alt+D`(또는 트레이 메뉴 `배경화면 조작 모드`)를 누른다.
+마우스가 있는 모니터의 대시보드가 맨 앞으로 와서 클릭·스크롤·키보드 입력을 받는다. 같은 페이지이므로 조작한 상태가 배경화면에도 그대로 남는다.
+
+다시 배경화면으로 돌아가는 경우:
+- `Esc` 또는 `Ctrl+Alt+D` 를 한 번 더
+- 다른 창을 클릭
+- 입력 없이 일정 시간(기본 60초, 설정에서 변경)
+
 세션이 만료돼 SSO 페이지로 넘어가면 트레이 알림이 뜨고, 알림을 클릭하면 로그인 창이 열린다.
 
 ## 설정 (`%LOCALAPPDATA%\DashWall\settings.json`)
 
 | 항목 | 기본값 | 설명 |
 |---|---|---|
-| Url | | 배경화면으로 띄울 주소 |
+| Url | | 기본 URL (모니터별 URL 이 없으면 이 주소) |
 | ReloadMinutes | 30 | 이 주기마다 Url 로 다시 이동 (0 = 안 함) |
 | ZoomPercent | 100 | 대시보드를 화면에 맞추기 위한 확대 비율 |
-| AllMonitors | false | 모든 모니터에 표시 / 주 모니터만 |
+| Monitors | | 모니터별 설정: `Id`(`\\.\DISPLAY1` 등), `Enabled`, `Url`(비우면 기본 URL) |
+| AllMonitors | false | 설정에 없는 (새로 연결된) 모니터에도 기본 URL 표시. 꺼져 있으면 주 모니터만 |
 | HideScrollbars | true | 스크롤바 숨김 |
 | PersistSessionCookies | true | 로그인 완료 시 세션 쿠키에 만료일(PersistDays)을 붙여 재부팅 후에도 유지 |
+| InteractiveTimeoutSeconds | 60 | 조작 모드에서 입력이 없으면 배경화면으로 돌아가는 시간(초) |
 | BrowserArguments | | WebView2 추가 인자. 사내 Windows 통합 인증(NTLM/Kerberos)이 자동으로 안 되면 `--auth-server-allowlist=*.corp.example.com` |
 
 브라우저 프로필(쿠키 등)은 `%LOCALAPPDATA%\DashWall\WebView2` 에 저장된다.

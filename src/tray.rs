@@ -15,6 +15,7 @@ pub const ID_REFRESH: usize = 101;
 pub const ID_PAUSE: usize = 102;
 pub const ID_SETTINGS: usize = 103;
 pub const ID_EXIT: usize = 104;
+pub const ID_INTERACT: usize = 105;
 
 fn data(hwnd: HWND) -> NOTIFYICONDATAW {
     NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() }
@@ -53,6 +54,7 @@ pub fn show_menu(hwnd: HWND, paused: bool) -> usize {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return 0 };
         let _ = AppendMenuW(menu, MF_STRING, ID_LOGIN, w!("로그인 / 브라우저 열기"));
+        let _ = AppendMenuW(menu, MF_STRING, ID_INTERACT, w!("배경화면 조작 모드\tCtrl+Alt+D"));
         let _ = AppendMenuW(menu, MF_STRING, ID_REFRESH, w!("새로고침"));
         let _ = AppendMenuW(menu, MF_STRING | (if paused { MF_CHECKED } else { MF_UNCHECKED }), ID_PAUSE, w!("일시 정지"));
         let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS, w!("설정..."));

@@ -211,6 +211,34 @@ pub fn on_message(webview: &ICoreWebView2, mut f: impl FnMut(String) + 'static) 
     }
 }
 
+pub fn execute_script(webview: &ICoreWebView2, js: &str) {
+    let js = HSTRING::from(js);
+    let handler = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+    unsafe {
+        let _ = webview.ExecuteScript(PCWSTR(js.as_ptr()), &handler);
+    }
+}
+
+/// 새 창(팝업, target=_blank)은 항상 막고, 요청된 주소를 f 로 넘긴다
+pub fn on_new_window(webview: &ICoreWebView2, mut f: impl FnMut(String) + 'static) {
+    let handler = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            let mut p = PWSTR::null();
+            unsafe {
+                let _ = args.SetHandled(true);
+                if args.Uri(&mut p).is_ok() {
+                    f(util::take_pwstr(p));
+                }
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe {
+        let _ = webview.add_NewWindowRequested(&handler, &mut token);
+    }
+}
+
 pub fn block_new_windows(webview: &ICoreWebView2) {
     let handler = NewWindowRequestedEventHandler::create(Box::new(|_, args| {
         if let Some(args) = args {

@@ -6,6 +6,9 @@ use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::HBRUSH;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_ESCAPE,
+};
 use windows::Win32::UI::Shell::NIN_BALLOONUSERCLICK;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -18,6 +21,9 @@ const TIMER_REFRESH: usize = 1;
 const CMD_REBUILD: usize = 1;
 const CMD_LOGIN: usize = 2;
 const CMD_SHOW_ERROR: usize = 3;
+
+const HOTKEY_TOGGLE: i32 = 1; // Ctrl+Alt+D
+const HOTKEY_ESCAPE: i32 = 2; // 조작 모드 중에만 등록
 
 thread_local! {
     static MAIN: Cell<HWND> = Cell::new(HWND::default());
@@ -55,6 +61,7 @@ pub fn run() {
     MAIN.with(|m| m.set(hwnd));
     TASKBAR_CREATED.with(|t| t.set(unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }));
     tray::add(hwnd);
+    let hotkey_ok = unsafe { RegisterHotKey(Some(hwnd), HOTKEY_TOGGLE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D' as u32) }.is_ok();
 
     if let Err(e) = web::init_environment(&settings::get().browser_arguments) {
         util::message_box(
@@ -74,6 +81,9 @@ pub fn run() {
     } else {
         wall::rebuild();
     }
+    if !hotkey_ok {
+        tray::balloon(hwnd, "DashWall", "Ctrl+Alt+D 를 다른 프로그램이 쓰고 있어 조작 모드 단축키를 등록하지 못했습니다. 트레이 메뉴를 이용하세요.");
+    }
 
     let mut msg = MSG::default();
     unsafe {
@@ -91,6 +101,17 @@ fn main_hwnd() -> HWND {
 fn later(cmd: usize) {
     unsafe {
         let _ = PostMessageW(Some(main_hwnd()), WM_COMMAND_LATER, WPARAM(cmd), LPARAM(0));
+    }
+}
+
+/// 조작 모드에서만 Esc 를 가로챈다 (평소에는 다른 프로그램의 Esc 를 방해하지 않도록)
+pub fn set_escape_hotkey(on: bool) {
+    unsafe {
+        if on {
+            let _ = RegisterHotKey(Some(main_hwnd()), HOTKEY_ESCAPE, MOD_NOREPEAT, VK_ESCAPE.0 as u32);
+        } else {
+            let _ = UnregisterHotKey(Some(main_hwnd()), HOTKEY_ESCAPE);
+        }
     }
 }
 
@@ -146,6 +167,7 @@ fn schedule_refresh(ms: u32) {
 fn on_menu(hwnd: HWND) {
     match tray::show_menu(hwnd, is_paused()) {
         tray::ID_LOGIN => login::show(),
+        tray::ID_INTERACT => wall::toggle_interactive(),
         tray::ID_REFRESH => wall::go_home_all(),
         tray::ID_PAUSE => {
             PAUSED.with(|p| p.set(!p.get()));
@@ -158,6 +180,7 @@ fn on_menu(hwnd: HWND) {
 }
 
 fn quit(hwnd: HWND) {
+    wall::exit_interactive();
     login::close();
     settings_ui::close();
     wall::destroy_all();
@@ -172,6 +195,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             match (lparam.0 as u32) & 0xFFFF {
                 WM_LBUTTONDBLCLK | NIN_BALLOONUSERCLICK => login::show(),
                 WM_RBUTTONUP | WM_CONTEXTMENU => on_menu(hwnd),
+                _ => {}
+            }
+            return LRESULT(0);
+        }
+        WM_HOTKEY => {
+            match wparam.0 as i32 {
+                HOTKEY_TOGGLE => wall::toggle_interactive(),
+                HOTKEY_ESCAPE => wall::exit_interactive(),
                 _ => {}
             }
             return LRESULT(0);

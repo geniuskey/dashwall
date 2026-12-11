@@ -23,6 +23,20 @@ pub struct Settings {
     pub persist_days: u32,
     /// WebView2 추가 인자. 재시작 후 적용.
     pub browser_arguments: String,
+    /// 조작 모드(Ctrl+Alt+D)에서 입력이 없으면 배경화면으로 돌아가는 시간(초)
+    pub interactive_timeout_seconds: u32,
+    /// 모니터별 설정. 목록에 없는 모니터는 주 모니터이거나 AllMonitors 면 기본 URL 을 표시.
+    pub monitors: Vec<MonitorSetting>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct MonitorSetting {
+    /// Windows 디스플레이 이름 (예: \\.\DISPLAY1)
+    pub id: String,
+    pub enabled: bool,
+    /// 비어 있으면 기본 URL
+    pub url: String,
 }
 
 impl Default for Settings {
@@ -36,16 +50,42 @@ impl Default for Settings {
             persist_session_cookies: true,
             persist_days: 30,
             browser_arguments: String::new(),
+            interactive_timeout_seconds: 60,
+            monitors: Vec::new(),
         }
     }
 }
 
 impl Settings {
+    /// 이 모니터에 띄울 URL. None 이면 표시하지 않음.
+    pub fn url_for(&self, m: &crate::desktop::Monitor) -> Option<String> {
+        match self.monitors.iter().find(|x| x.id == m.id) {
+            Some(x) if !x.enabled => None,
+            Some(x) if !x.url.trim().is_empty() => Some(x.url.trim().to_string()),
+            Some(_) => Some(self.url.clone()),
+            None => (m.primary || self.all_monitors).then(|| self.url.clone()),
+        }
+    }
+
+    /// 기본 URL + 모니터별 URL (중복 제거)
+    pub fn all_urls(&self) -> Vec<String> {
+        let mut urls = vec![self.url.clone()];
+        for m in &self.monitors {
+            let u = m.url.trim();
+            if m.enabled && !u.is_empty() && !urls.iter().any(|x| same_url(x, u)) {
+                urls.push(u.to_string());
+            }
+        }
+        urls.retain(|u| !u.is_empty());
+        urls
+    }
+
     pub fn sanitize(mut self) -> Self {
         self.reload_minutes = self.reload_minutes.min(1440);
         self.zoom_percent = self.zoom_percent.clamp(25, 400);
         self.persist_days = self.persist_days.clamp(1, 365);
         self.browser_arguments = self.browser_arguments.trim().to_string();
+        self.interactive_timeout_seconds = self.interactive_timeout_seconds.clamp(10, 3600);
         self
     }
 }

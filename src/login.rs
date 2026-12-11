@@ -23,10 +23,12 @@ button:hover{background:#f0f0f0}
 button.primary{background:#0067c0;border-color:#0067c0;color:#fff;font-weight:600}
 button.primary:hover{background:#005aa8}
 button:disabled{opacity:.5;cursor:default}
+select{height:30px;max-width:280px;padding:0 6px;border:1px solid #c8c8c8;border-radius:6px;font:inherit;background:#fff}
 input{flex:1;min-width:0;height:28px;padding:0 10px;border:1px solid #c8c8c8;border-radius:6px;font:inherit}
 </style></head><body><div class="bar">
 <button id="back" title="뒤로">&#8592;</button>
 <button id="reload">새로고침</button>
+<select id="sites" title="설정된 대시보드로 이동" style="display:none"></select>
 <input id="addr" spellcheck="false" autocomplete="off">
 <button id="apply" class="primary">완료 — 배경화면에 적용</button>
 </div><script>
@@ -35,10 +37,17 @@ back.onclick = () => post({cmd:'back'});
 reload.onclick = () => post({cmd:'reload'});
 apply.onclick = () => { apply.disabled = true; post({cmd:'apply'}); };
 addr.onkeydown = e => { if (e.key === 'Enter') post({cmd:'go', url: addr.value}); };
+sites.onchange = () => { if (sites.value) post({cmd:'go', url: sites.value}); sites.selectedIndex = 0; };
 chrome.webview.addEventListener('message', e => {
   const m = e.data;
   if (typeof m.url === 'string' && document.activeElement !== addr) addr.value = m.url;
   if (m.enable) apply.disabled = false;
+  if (Array.isArray(m.sites) && m.sites.length > 1) {
+    sites.innerHTML = '';
+    sites.add(new Option('대시보드 선택…', ''));
+    m.sites.forEach(u => sites.add(new Option(u, u)));
+    sites.style.display = '';
+  }
 });
 post({cmd:'ready'});
 </script></body></html>"##;
@@ -189,6 +198,10 @@ fn on_bar_message(hwnd: HWND, message: &str) {
     let page = page_webview();
     match m["cmd"].as_str().unwrap_or_default() {
         "ready" => {
+            // 모니터마다 사이트가 다르면 툴바에서 골라 이동해 각각 로그인할 수 있게
+            if let Some(bar) = bar_webview() {
+                web::post_json(&bar, &serde_json::json!({ "sites": settings::get().all_urls() }).to_string());
+            }
             if let Some(p) = &page {
                 send_url(hwnd, &web::source(p));
             }
@@ -235,10 +248,11 @@ fn apply(hwnd: HWND) {
 
     // 로그인 후 특정 대시보드 페이지로 이동했다면 그 주소를 배경화면 URL 로 쓸지 묻는다.
     if let Some(current) = settings::normalize_url(&web::source(&page)) {
-        if !settings::same_url(&current, &s.url) && settings::same_host(&current, &s.url) {
+        let known = s.all_urls().iter().any(|u| settings::same_url(u, &current));
+        if !known && settings::same_host(&current, &s.url) {
             let answer = util::message_box(
                 Some(hwnd),
-                &format!("현재 페이지를 배경화면 URL 로 저장할까요?\n\n{current}"),
+                &format!("현재 페이지를 기본 배경화면 URL 로 저장할까요?\n\n{current}"),
                 MB_YESNOCANCEL | MB_ICONQUESTION,
             );
             if answer == IDCANCEL {
