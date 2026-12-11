@@ -1,6 +1,7 @@
 //! 모니터 하나를 덮는 배경화면 창. WorkerW 의 자식으로 만들고 입력은 받지 않는다.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -52,6 +53,9 @@ const HIDE_SCROLLBARS: &str = r#"(() => {
 const FAIL_NOTICE_AFTER: Duration = Duration::from_secs(3 * 60);
 /// 세션 쿠키를 영구 쿠키로 바꾸는 최소 간격
 const PERSIST_EVERY: Duration = Duration::from_secs(10 * 60);
+/// 보이는 동안 이만큼마다 화면을 캡처해 둔다. 설정 창은 이것부터 바로 보여 준다
+/// (가려져서 멈춘 배경화면은 다시 그려질 때까지 캡처가 안 되므로).
+const SHOT_EVERY: Duration = Duration::from_secs(60);
 
 /// 이 모니터의 페이지 상태 (트레이 툴팁에 표시)
 #[derive(Clone, Copy, PartialEq)]
@@ -86,6 +90,9 @@ struct Wall {
     /// 숨겨 둔 사이에 새로고침할 때가 됐다 (다시 보일 때 새로고침)
     stale: bool,
     state: State,
+    /// 마지막으로 캡처한 화면 (JPEG)과 마지막으로 캡처를 시작한 때
+    shot: Option<Rc<Vec<u8>>>,
+    shot_at: Option<Instant>,
 }
 
 thread_local! {
@@ -214,6 +221,8 @@ fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
             hidden: false,
             stale: false,
             state: State::Loading,
+            shot: None,
+            shot_at: None,
         })
     });
 
@@ -412,14 +421,55 @@ pub fn persist_cookies(force: bool) {
     web::persist_session_cookies(&webview, s.persist_days, || ());
 }
 
-/// 이 모니터(영역)에 떠 있는 배경화면을 JPEG 로 (설정 창 미리보기).
+/// 이 모니터(영역)의 배경화면을 마지막으로 캡처해 둔 것 (설정 창 미리보기를 바로 띄우는 용)
+pub fn cached_shot(rect: &RECT) -> Option<Rc<Vec<u8>>> {
+    WALLS.with(|w| w.borrow().iter().find(|x| x.rect == *rect).and_then(|x| x.shot.clone()))
+}
+
+/// 이 모니터(영역)에 떠 있는 배경화면을 지금 JPEG 로 캡처한다 (설정 창 미리보기).
 /// 배경화면이 없거나, 아직 만드는 중이거나, 가려져서 멈춰 둔 상태면 바로 None.
-pub fn capture(rect: &RECT, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
-    let webview =
-        WALLS.with(|w| w.borrow().iter().find(|x| x.rect == *rect && !x.hidden).and_then(|x| x.webview.clone()));
-    match webview {
-        Some(wv) => web::capture_jpeg(&wv, done),
+pub fn capture(rect: &RECT, done: impl FnOnce(Option<Rc<Vec<u8>>>) + 'static) {
+    let wall = WALLS.with(|w| {
+        w.borrow().iter().find(|x| x.rect == *rect && !x.hidden).and_then(|x| Some((x.hwnd, x.webview.clone()?)))
+    });
+    match wall {
+        Some((hwnd, wv)) => shoot(hwnd, &wv, done),
         None => done(None),
+    }
+}
+
+/// 캡처해서 캐시에 넣고 done 에 넘긴다
+fn shoot(hwnd: HWND, webview: &ICoreWebView2, done: impl FnOnce(Option<Rc<Vec<u8>>>) + 'static) {
+    WALLS.with(|w| {
+        if let Some(x) = w.borrow_mut().iter_mut().find(|x| x.hwnd == hwnd) {
+            x.shot_at = Some(Instant::now());
+        }
+    });
+    web::capture_jpeg(webview, move |jpeg| {
+        let jpeg = jpeg.map(Rc::new);
+        if let Some(j) = &jpeg {
+            WALLS.with(|w| {
+                if let Some(x) = w.borrow_mut().iter_mut().find(|x| x.hwnd == hwnd) {
+                    x.shot = Some(j.clone());
+                }
+            });
+        }
+        done(jpeg);
+    });
+}
+
+/// 보이는 배경화면 중 캡처한 지 SHOT_EVERY 가 지난 것을 캡처해 둔다
+fn refresh_shots() {
+    let due: Vec<(HWND, ICoreWebView2)> = WALLS.with(|w| {
+        w.borrow()
+            .iter()
+            .filter(|x| !x.hidden && x.state != State::Loading)
+            .filter(|x| x.shot_at.is_none_or(|t| t.elapsed() >= SHOT_EVERY))
+            .filter_map(|x| Some((x.hwnd, x.webview.clone()?)))
+            .collect()
+    });
+    for (hwnd, wv) in due {
+        shoot(hwnd, &wv, |_| ());
     }
 }
 
@@ -520,6 +570,9 @@ pub fn update_visibility() {
     });
     for (hwnd, hide) in changes {
         set_hidden(hwnd, hide);
+    }
+    if !all_hidden {
+        refresh_shots();
     }
 }
 

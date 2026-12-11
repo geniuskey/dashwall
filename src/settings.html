@@ -239,14 +239,14 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') cancel.click();
   else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') save.click();
 });
-// 배경화면 미리보기: 지금 떠 있는 모니터만 요청한다. 가려져서 멈춰 있던 모니터는 설정 창이 앞에 오면
-// 다시 그려지므로 잠시 뒤 몇 번 더 요청한다.
+// 배경화면 미리보기: 지금 떠 있는 모니터만 요청한다. 앱이 캡처해 둔 것이 먼저 오고, 새로 캡처한 것이 뒤따른다.
+// 캡처해 둔 것도 없이 가려져서 멈춰 있던 모니터는 설정 창이 앞에 오면 다시 그려지므로 잠시 뒤 몇 번 더 요청한다.
 const previews = ms => ms.length && post({cmd: 'previews', ids: ms.map(m => m.d.Id)});
 function onPreview(r) {
   const m = mons.find(x => x.d.Id === r.preview);
   if (!m) return;
   if (r.src) { m.shot = r.src; paint(m); }
-  else if ((m.tries = (m.tries || 0) + 1) < 4) setTimeout(() => previews([m]), 2000);
+  else if (!m.shot && (m.tries = (m.tries || 0) + 1) < 6) setTimeout(() => previews([m]), 1000);
 }
 chrome.webview.addEventListener('message', e => {
   const r = e.data;

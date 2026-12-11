@@ -184,15 +184,28 @@ fn on_message(hwnd: HWND, webview: &ICoreWebView2, message: &str) {
         "previews" => {
             // 모니터 배치도에 넣을 배경화면 미리보기. 모니터마다 {preview: Id, src: data URL | null} 로 하나씩 보낸다.
             let ids: Vec<&str> = m["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
+            // 캡처해 둔 것이 있으면 그것부터 바로 보내고, 지금 화면을 새로 캡처해 되면 한 번 더 보낸다.
+            let send = |wv: &ICoreWebView2, id: &str, jpeg: Option<&[u8]>| {
+                let src = jpeg.map(|j| format!("data:image/jpeg;base64,{}", util::base64(j)));
+                web::post_json(wv, &serde_json::json!({ "preview": id, "src": src }).to_string());
+            };
             for mon in desktop::monitors().into_iter().filter(|x| ids.contains(&x.id.as_str())) {
+                let cached = wall::cached_shot(&mon.rect);
+                if let Some(j) = &cached {
+                    send(webview, &mon.id, Some(j));
+                }
                 let wv = webview.clone();
                 wall::capture(&mon.rect, move |jpeg| {
                     // 캡처하는 사이에 설정 창이 닫혔으면 버린다
                     if !WINDOW.with(|w| w.borrow().as_ref().is_some_and(|w| w.hwnd == hwnd)) {
                         return;
                     }
-                    let src = jpeg.map(|j| format!("data:image/jpeg;base64,{}", util::base64(&j)));
-                    web::post_json(&wv, &serde_json::json!({ "preview": mon.id, "src": src }).to_string());
+                    match jpeg {
+                        Some(j) => send(&wv, &mon.id, Some(&j)),
+                        // 캡처해 둔 것을 이미 보냈으면 실패는 알리지 않는다 (페이지가 다시 요청하지 않도록)
+                        None if cached.is_none() => send(&wv, &mon.id, None),
+                        None => {}
+                    }
                 });
             }
         }
