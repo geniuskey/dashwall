@@ -104,12 +104,19 @@ unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _: HDC, _: *mut REC
 
 /// Windows 디스플레이 설정의 배율 (%)
 pub fn scale_percent(m: &Monitor) -> u32 {
+    (monitor_dpi(&m.rect) * 100 + 48) / 96
+}
+
+/// 모니터 영역(화면 좌표)의 DPI (100% = 96)
+pub fn monitor_dpi(rect: &RECT) -> u32 {
     let (mut x, mut y) = (96u32, 96u32);
     unsafe {
-        let h = MonitorFromRect(&m.rect, MONITOR_DEFAULTTONEAREST);
-        let _ = GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+        let h = MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST);
+        if GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &mut x, &mut y).is_err() || x == 0 {
+            x = 96;
+        }
     }
-    (x * 100 + 48) / 96
+    x
 }
 
 /// 디스플레이 이름(\\.\DISPLAY1) → 모니터 제품명 (예: DELL U2720Q). EDID 에 이름이 없으면 빠진다.

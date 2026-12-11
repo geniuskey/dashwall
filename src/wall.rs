@@ -75,6 +75,8 @@ struct Wall {
     host: HWND,
     /// 모니터 영역 (화면 좌표)
     rect: RECT,
+    /// WebView2 에 넣은 모니터 DPI (아직 안 넣었으면 0)
+    dpi: u32,
     /// 이 모니터에 띄우는 주소
     url: String,
     controller: Option<ICoreWebView2Controller>,
@@ -111,9 +113,26 @@ pub fn refresh() {
         !w.is_empty() && w.iter().all(|x| unsafe { IsWindow(Some(x.hwnd)).as_bool() })
     });
     if unchanged && alive {
+        // 해상도는 그대로 두고 배율만 바꾼 경우
+        apply_scales();
         return;
     }
     rebuild();
+}
+
+/// 모니터 배율이 바뀐 배경화면에 새 배율을 넣는다
+fn apply_scales() {
+    WALLS.with(|w| {
+        for wall in w.borrow_mut().iter_mut() {
+            let Some(c) = &wall.controller else { continue };
+            let dpi = desktop::monitor_dpi(&wall.rect);
+            if dpi != wall.dpi {
+                log!("배율 변경 {}% → {}%", (wall.dpi * 100 + 48) / 96, (dpi * 100 + 48) / 96);
+                web::set_scale(c, dpi as f64 / 96.0);
+                wall.dpi = dpi;
+            }
+        }
+    });
 }
 
 pub fn rebuild() {
@@ -141,10 +160,11 @@ fn build() {
     for m in &monitors {
         let url = s.url_for(m);
         log!(
-            "  {} {}x{}{} → {}",
+            "  {} {}x{} {}%{} → {}",
             m.id,
             m.width(),
             m.height(),
+            desktop::scale_percent(m),
             if m.primary { " (주)" } else { "" },
             url.as_deref().unwrap_or("표시 안 함")
         );
@@ -185,6 +205,7 @@ fn create(host: HWND, rect: RECT, url: String, s: &settings::Settings) {
             hwnd,
             host,
             rect,
+            dpi: 0,
             url: url.clone(),
             controller: None,
             webview: None,
@@ -212,6 +233,12 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: S
 
     web::set_background(&controller, 0, 0, 0);
     web::fit(&controller, hwnd);
+    let rect = WALLS.with(|w| w.borrow().iter().find(|x| x.hwnd == hwnd).map(|x| x.rect)).unwrap_or_default();
+    let dpi = desktop::monitor_dpi(&rect);
+    match web::set_scale(&controller, dpi as f64 / 96.0) {
+        Some(before) => log!("  렌더링 배율 {:.0}% (WebView2 기본값 {:.0}%)", dpi as f64 / 0.96, before * 100.0),
+        None => log!("  렌더링 배율을 정할 수 없음 (WebView2 런타임이 오래됨)"),
+    }
     unsafe {
         let _ = controller.SetZoomFactor(s.zoom_percent as f64 / 100.0);
         let _ = controller.SetIsVisible(true);
@@ -240,6 +267,7 @@ fn on_controller(hwnd: HWND, controller: Option<ICoreWebView2Controller>, url: S
 
     WALLS.with(|w| {
         if let Some(wall) = w.borrow_mut().iter_mut().find(|x| x.hwnd == hwnd) {
+            wall.dpi = dpi;
             wall.controller = Some(controller.clone());
             wall.webview = Some(webview.clone());
         }

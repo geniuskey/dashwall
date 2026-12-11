@@ -424,6 +424,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             log!("디스플레이 구성 변경");
             schedule_refresh(1500)
         }
+        // 디스플레이 설정에서 배율만 바꾸면 WM_DISPLAYCHANGE 없이 이것만 온다
+        WM_SETTINGCHANGE if wparam.0 as u32 == SPI_SETLOGICALDPIOVERRIDE.0 => {
+            log!("디스플레이 배율 변경");
+            schedule_refresh(1500)
+        }
         WM_TIMER if wparam.0 == TIMER_REFRESH => {
             let _ = KillTimer(Some(hwnd), TIMER_REFRESH);
             wall::refresh();

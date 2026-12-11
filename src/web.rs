@@ -92,6 +92,22 @@ pub fn fit(controller: &ICoreWebView2Controller, hwnd: HWND) {
     set_bounds(controller, rect);
 }
 
+/// 렌더링 배율(1.0 = 100%)을 직접 정한다. 바꾸기 전 WebView2 가 스스로 잡았던 값을 돌려준다.
+///
+/// 배경화면 창은 Explorer 창(WorkerW)의 자식이라 WebView2 가 스스로 고르는 배율은 그 최상위 창이
+/// 놓인 모니터(보통 주 모니터)를 따른다. 배율이 다른 모니터에서는 글자·화면이 엉뚱한 크기로 그려지므로
+/// 모니터 변경 감지를 끄고 그 모니터의 배율을 넣는다.
+pub fn set_scale(controller: &ICoreWebView2Controller, scale: f64) -> Option<f64> {
+    let c3 = controller.cast::<ICoreWebView2Controller3>().ok()?;
+    let mut before = 0.0;
+    unsafe {
+        let _ = c3.RasterizationScale(&mut before);
+        let _ = c3.SetShouldDetectMonitorScaleChanges(false);
+        let _ = c3.SetRasterizationScale(scale);
+    }
+    Some(before)
+}
+
 pub fn set_background(controller: &ICoreWebView2Controller, r: u8, g: u8, b: u8) {
     if let Ok(c2) = controller.cast::<ICoreWebView2Controller2>() {
         unsafe {
