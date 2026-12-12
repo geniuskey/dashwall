@@ -123,8 +123,11 @@ struct Wall {
     rect: RECT,
     /// WebView2 에 넣은 모니터 DPI (아직 안 넣었으면 0)
     dpi: u32,
-    /// 이 모니터에 띄우는 주소
+    /// 이 모니터에 띄우는 주소 (설정한 URL)
     url: String,
+    /// 새로고침 기준 주소. 처음엔 `url`, 조작 모드에서 다른 사이트로 옮기면 그 페이지.
+    /// 이 주소와 같은 호스트면 대시보드로 보고 지금 페이지를 그대로 다시 읽는다.
+    home: String,
     controller: Option<ICoreWebView2Controller>,
     webview: Option<ICoreWebView2>,
     /// 처음 페이지 내용이 준비돼 창을 보여 줬다. 그 전에는 창을 숨겨 둬서, WebView2 를 만들고 페이지를
@@ -282,6 +285,7 @@ fn create(host: HWND, m: &desktop::Monitor, url: String, s: &settings::Settings)
             rect,
             dpi: 0,
             url: url.clone(),
+            home: url.clone(),
             controller: None,
             webview: None,
             shown: false,
@@ -435,6 +439,9 @@ fn on_navigation_completed(hwnd: HWND, ok: bool, error: COREWEBVIEW2_WEB_ERROR_S
         return;
     }
     show(hwnd);
+    if is_interactive(hwnd) {
+        adopt_page(hwnd);
+    }
     if on_dashboard(hwnd) {
         let source = webview_of(hwnd).map(|wv| web::source(&wv));
         WALLS.with(|w| {
@@ -630,15 +637,31 @@ fn controller_of(hwnd: HWND) -> Option<ICoreWebView2Controller> {
     WALLS.with(|w| w.borrow().iter().find(|x| x.hwnd == hwnd).and_then(|x| x.controller.clone()))
 }
 
-fn url_of(hwnd: HWND) -> Option<String> {
-    WALLS.with(|w| w.borrow().iter().find(|x| x.hwnd == hwnd).map(|x| x.url.clone()))
+fn home_of(hwnd: HWND) -> Option<String> {
+    WALLS.with(|w| w.borrow().iter().find(|x| x.hwnd == hwnd).map(|x| x.home.clone()))
 }
 
 fn on_dashboard(hwnd: HWND) -> bool {
-    match (webview_of(hwnd), url_of(hwnd)) {
-        (Some(wv), Some(url)) => settings::same_host(&web::source(&wv), &url),
+    match (webview_of(hwnd), home_of(hwnd)) {
+        (Some(wv), Some(home)) => settings::same_host(&web::source(&wv), &home),
         _ => true,
     }
+}
+
+/// 조작 모드에서 다른 사이트로 옮겼으면 그 페이지를 새로고침 기준으로 삼는다
+/// (그러지 않으면 로그인 페이지로 보고 다음 새로고침 때 설정한 URL 로 돌아간다)
+fn adopt_page(hwnd: HWND) {
+    let Some(wv) = webview_of(hwnd) else { return };
+    let source = web::source(&wv);
+    if !(source.starts_with("https://") || source.starts_with("http://")) || is_offline_page(hwnd) {
+        return;
+    }
+    update_wall(hwnd, |x| {
+        if !settings::same_host(&source, &x.home) {
+            log!("조작 모드에서 옮긴 페이지를 새로고침 기준으로: {source}");
+            x.home = source;
+        }
+    });
 }
 
 fn is_offline_page(hwnd: HWND) -> bool {
@@ -781,7 +804,7 @@ fn update_stamp(hwnd: HWND) {
 }
 
 /// 새로고침. 대시보드를 보고 있으면 지금 페이지를 그대로 다시 읽어 조작 모드에서 바꾼 주소(필터·경로)를 지키고,
-/// 로그인 페이지에 있으면 설정한 URL 로, 페이지를 열지 못해 마지막 화면을 띄워 둔 상태면 마지막으로 보던 주소로 돌아간다.
+/// 로그인 페이지에 있으면 설정한 URL(조작 모드에서 옮긴 사이트면 그 페이지)로, 페이지를 열지 못해 마지막 화면을 띄워 둔 상태면 마지막으로 보던 주소로 돌아간다.
 /// 먼저 서버에 닿는지 확인해서, 닿지 않으면 지금 화면을 그대로 둔다.
 fn reload(hwnd: HWND) {
     if is_interactive(hwnd) {
@@ -824,7 +847,7 @@ fn reload_target(hwnd: HWND) -> Option<(bool, String)> {
     let (state, url, resume) = WALLS.with(|w| {
         let w = w.borrow();
         let x = w.iter().find(|x| x.hwnd == hwnd)?;
-        Some((x.state, x.url.clone(), x.resume.clone()))
+        Some((x.state, x.home.clone(), x.resume.clone()))
     })?;
     let wv = webview_of(hwnd)?;
     Some(match state {
