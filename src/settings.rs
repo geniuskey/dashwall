@@ -8,9 +8,6 @@ use windows::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
 };
 
-/// 처음 실행할 때 기본 URL. 바로 배경화면이 어떻게 보이는지 알 수 있게 띄우는 샘플 대시보드 (docs/sample/)
-pub const SAMPLE_URL: &str = "https://pages.euiyun.com/dashwall/sample/";
-
 /// %LOCALAPPDATA%\DashWall\settings.json (C# 버전 v0.0.1 과 같은 형식)
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
@@ -133,7 +130,7 @@ fn load() -> Settings {
         .and_then(|text| parse(&text).map_err(|e| (false, e.to_string())));
     match parsed {
         Ok(s) => s,
-        Err((true, _)) => Settings { url: SAMPLE_URL.into(), ..Default::default() }, // 처음 실행
+        Err((true, _)) => Settings::default(), // 처음 실행: URL 이 비어 있어 설정 창부터 뜬다
         Err((false, e)) => {
             // 기본값으로 시작하면 다음 저장 때 원래 설정을 덮어쓰므로 먼저 따로 남겨 둔다
             let backup = dir().join("settings.json.bak");
