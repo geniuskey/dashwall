@@ -290,9 +290,9 @@ fn finish(hwnd: HWND, page: &ICoreWebView2, save: Option<settings::Settings>) {
         }
     });
     let current = settings::get();
-    let (persist, days) = {
+    let (persist, days, hosts) = {
         let s = save.as_ref().unwrap_or(&current);
-        (s.persist_session_cookies, s.persist_days)
+        (s.persist_session_cookies, s.persist_days, wall::dashboard_hosts(s))
     };
     let done = move || {
         if let Some(s) = save {
@@ -311,7 +311,7 @@ fn finish(hwnd: HWND, page: &ICoreWebView2, save: Option<settings::Settings>) {
         }
     };
     if persist {
-        web::persist_session_cookies(page, days, done);
+        web::persist_session_cookies(page, days, hosts, done);
     } else {
         done();
     }

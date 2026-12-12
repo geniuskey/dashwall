@@ -133,7 +133,7 @@
         <div>
           <p style="margin-top:0">Corporate dashboards sit behind SSO, MFA and one-time codes. DashWall handles them by not handling them: it opens an ordinary browser window that shares its profile with the wallpaper. Whatever you sign in to there, the wallpaper sees. Sites that sign you in with your Windows account need no window at all.</p>
           <ul>
-            <li>Session cookies get an expiry date, so you stay signed in across reboots.</li>
+            <li>The dashboard's session cookies get an expiry date, so you stay signed in across reboots. Your SSO provider's own session is left alone.</li>
             <li>A tray notification tells you when the session has expired.</li>
             <li>A different site on each monitor? Pick each one from <b>Choose dashboard</b> and sign in once.</li>
           </ul>
@@ -285,7 +285,7 @@
           <tr><td><code>ReloadMinutes</code></td><td>30</td><td>Refresh interval (0 = never). Reloads the current page, or <code>Url</code> when stuck on a sign-in or error page.</td></tr>
           <tr><td><code>ZoomPercent</code></td><td>100</td><td>Zoom the page to fit the screen.</td></tr>
           <tr><td><code>HideScrollbars</code></td><td>true</td><td>Hide page scrollbars.</td></tr>
-          <tr><td><code>PersistSessionCookies</code></td><td>true</td><td>Give session cookies an expiry (<code>PersistDays</code>, 30) so sign-ins survive reboots.</td></tr>
+          <tr><td><code>PersistSessionCookies</code></td><td>true</td><td>Give the dashboard sites' session cookies an expiry (<code>PersistDays</code>, 30) so sign-ins survive reboots. Session cookies of other sites, such as your SSO provider, are left alone.</td></tr>
           <tr><td><code>PauseWhenHidden</code></td><td>true</td><td>Suspend the page while covered, locked or with the display off.</td></tr>
           <tr><td><code>InteractiveTimeoutSeconds</code></td><td>60</td><td>Idle time before interactive mode returns to the wallpaper.</td></tr>
           <tr><td><code>AutoUpdate</code></td><td>true</td><td>Install new releases automatically.</td></tr>

@@ -237,7 +237,28 @@ pub fn on_navigation_completed(
     }
 }
 
-/// WebView2 프로세스(브라우저·렌더러 등)가 죽거나 응답하지 않을 때
+/// 이동 시작: (주소, 사용자가 시작했는지, 리다이렉트인지).
+/// WebView2 API(Navigate·Reload)로 시작한 이동도 사용자가 시작한 것으로 친다.
+pub fn on_navigation_starting(webview: &ICoreWebView2, mut f: impl FnMut(String, bool, bool) + 'static) {
+    let handler = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            let mut p = PWSTR::null();
+            let (mut user, mut redirected) = (BOOL(0), BOOL(0));
+            unsafe {
+                let _ = args.Uri(&mut p);
+                let _ = args.IsUserInitiated(&mut user);
+                let _ = args.IsRedirected(&mut redirected);
+            }
+            f(util::take_pwstr(p), user.as_bool(), redirected.as_bool());
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe {
+        let _ = webview.add_NavigationStarting(&handler, &mut token);
+    }
+}
+
 /// 문서의 DOM 이 다 만들어지면 (이미지 등 하위 리소스를 기다리지 않는다). 런타임이 오래돼 못 붙이면 false.
 pub fn on_dom_content_loaded(webview: &ICoreWebView2, mut f: impl FnMut() + 'static) -> bool {
     let Ok(wv2) = webview.cast::<ICoreWebView2_2>() else { return false };
@@ -249,6 +270,7 @@ pub fn on_dom_content_loaded(webview: &ICoreWebView2, mut f: impl FnMut() + 'sta
     unsafe { wv2.add_DOMContentLoaded(&handler, &mut token) }.is_ok()
 }
 
+/// WebView2 프로세스(브라우저·렌더러 등)가 죽거나 응답하지 않을 때
 pub fn on_process_failed(webview: &ICoreWebView2, mut f: impl FnMut(COREWEBVIEW2_PROCESS_FAILED_KIND) + 'static) {
     let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
@@ -340,7 +362,8 @@ pub fn block_new_windows(webview: &ICoreWebView2) {
 
 /// 세션 쿠키(만료일 없음)는 브라우저 프로세스가 끝나면 사라진다.
 /// 배경화면은 재부팅 후에도 로그인 상태여야 하므로 만료일을 붙여 영구 쿠키로 바꾼다.
-pub fn persist_session_cookies(webview: &ICoreWebView2, days: u32, done: impl FnOnce() + 'static) {
+/// `hosts` 에 보내지는 쿠키만 바꾼다: SSO(IdP) 등 다른 사이트의 세션은 원래대로 브라우저와 함께 끝나게 둔다.
+pub fn persist_session_cookies(webview: &ICoreWebView2, days: u32, hosts: Vec<String>, done: impl FnOnce() + 'static) {
     let done = once(move |_: ()| done());
     let manager = webview.cast::<ICoreWebView2_2>().and_then(|w| unsafe { w.CookieManager() });
     let Ok(manager) = manager else {
@@ -363,7 +386,12 @@ pub fn persist_session_cookies(webview: &ICoreWebView2, days: u32, done: impl Fn
                     let Ok(cookie) = list.GetValueAtIndex(i) else { continue };
                     let mut session = BOOL(0);
                     let _ = cookie.IsSession(&mut session);
-                    if session.as_bool() {
+                    if !session.as_bool() {
+                        continue;
+                    }
+                    let mut domain = PWSTR::null();
+                    let _ = cookie.Domain(&mut domain);
+                    if cookie_sent_to(&util::take_pwstr(domain), &hosts) {
                         let _ = cookie.SetExpires(expires);
                         let _ = manager2.AddOrUpdateCookie(&cookie);
                     }
@@ -418,4 +446,30 @@ pub fn close(controller: &ICoreWebView2Controller) {
 /// JSON 을 HTML <script> 안에 안전하게 넣기 위한 이스케이프
 pub fn json_for_script(value: &serde_json::Value) -> String {
     value.to_string().replace("</", "<\\/")
+}
+
+/// 이 Domain 의 쿠키가 hosts 중 하나에 보내지는지 (RFC 6265 도메인 일치: 같거나, 그 하위 도메인)
+fn cookie_sent_to(domain: &str, hosts: &[String]) -> bool {
+    let domain = domain.trim_start_matches('.').to_ascii_lowercase();
+    !domain.is_empty() && hosts.iter().any(|h| *h == domain || h.ends_with(&format!(".{domain}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cookie_sent_to;
+
+    #[test]
+    fn cookie_domain_match() {
+        let hosts = vec!["dash.corp.com".to_string()];
+        assert!(cookie_sent_to("dash.corp.com", &hosts));
+        assert!(cookie_sent_to(".corp.com", &hosts));
+        assert!(cookie_sent_to("DASH.corp.com", &hosts));
+        // SSO 등 다른 사이트의 세션은 남기지 않는다
+        assert!(!cookie_sent_to("login.microsoftonline.com", &hosts));
+        assert!(!cookie_sent_to("sso.corp.com", &hosts));
+        // 접미사만 같은 다른 도메인
+        assert!(!cookie_sent_to("p.com", &hosts));
+        assert!(!cookie_sent_to("", &hosts));
+        assert!(!cookie_sent_to(".", &hosts));
+    }
 }

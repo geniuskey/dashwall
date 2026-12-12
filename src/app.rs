@@ -57,6 +57,8 @@ const UPDATE_EVERY_MS: u32 = 6 * 60 * 60 * 1000;
 pub const RESTART_ARG: &str = "--restarted";
 
 const CMD_REBUILD: usize = 1;
+/// 설정 저장 후: 조작 모드에서 옮긴 페이지는 버리고 설정한 URL 부터
+const CMD_REBUILD_FRESH: usize = 2;
 const CMD_SHOW_ERROR: usize = 3;
 const CMD_UPDATE_AUTO: usize = 4;
 const CMD_UPDATE_MANUAL: usize = 5;
@@ -285,7 +287,7 @@ pub fn after_settings(saved: bool) {
     }
     ERROR_SHOWN.with(|e| e.set(false));
     LAST_LOGIN_NOTICE.with(|t| t.set(None)); // 새 URL 이 로그인 필요하면 바로 알리도록
-    later(CMD_REBUILD);
+    later(CMD_REBUILD_FRESH);
 }
 
 /// WebView2 프로세스가 죽거나 멈췄을 때: 잠시 뒤 배경화면을 다시 만든다.
@@ -412,6 +414,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_COMMAND_LATER => {
             match wparam.0 {
                 CMD_REBUILD => wall::rebuild(),
+                CMD_REBUILD_FRESH => wall::rebuild_fresh(),
                 CMD_SHOW_ERROR => {
                     if let Some(e) = PENDING_ERROR.with(|p| p.borrow_mut().take()) {
                         util::message_box(None, &e, MB_ICONERROR);

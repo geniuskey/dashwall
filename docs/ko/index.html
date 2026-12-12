@@ -134,7 +134,7 @@
         <div>
           <p style="margin-top:0">사내 대시보드는 대개 SSO, MFA, 일회용 코드 뒤에 있습니다. DashWall 은 이를 따로 흉내 내지 않고, 배경화면과 프로필을 함께 쓰는 일반 브라우저 창을 엽니다. 그 창에서 로그인한 상태가 배경화면에도 그대로 이어집니다. Windows 계정으로 자동 로그인되는 사이트라면 창을 열 필요도 없습니다.</p>
           <ul>
-            <li>세션 쿠키에 만료일을 붙여 두므로 재부팅해도 로그인이 유지됩니다.</li>
+            <li>대시보드 사이트의 세션 쿠키에 만료일을 붙여 두므로 재부팅해도 로그인이 유지됩니다. SSO 제공자의 세션은 건드리지 않습니다.</li>
             <li>세션이 만료되면 트레이 알림으로 알려 줍니다.</li>
             <li>모니터마다 사이트가 다르면 <b>대시보드 선택…</b>에서 골라 각각 한 번씩 로그인합니다.</li>
           </ul>
@@ -286,7 +286,7 @@
           <tr><td><code>ReloadMinutes</code></td><td>30</td><td>새로고침 주기(0 = 안 함). 지금 페이지를 다시 읽고, 로그인·오류 페이지에 있으면 <code>Url</code>을 엽니다.</td></tr>
           <tr><td><code>ZoomPercent</code></td><td>100</td><td>화면에 맞추기 위한 확대 비율.</td></tr>
           <tr><td><code>HideScrollbars</code></td><td>true</td><td>스크롤바 숨김.</td></tr>
-          <tr><td><code>PersistSessionCookies</code></td><td>true</td><td>세션 쿠키에 만료일(<code>PersistDays</code>, 30일)을 붙여 재부팅 후에도 로그인 유지.</td></tr>
+          <tr><td><code>PersistSessionCookies</code></td><td>true</td><td>대시보드 사이트의 세션 쿠키에 만료일(<code>PersistDays</code>, 30일)을 붙여 재부팅 후에도 로그인 유지. SSO 등 다른 사이트의 세션 쿠키는 바꾸지 않음.</td></tr>
           <tr><td><code>PauseWhenHidden</code></td><td>true</td><td>가려지거나, 화면이 잠기거나, 디스플레이가 꺼지면 페이지를 멈춤.</td></tr>
           <tr><td><code>InteractiveTimeoutSeconds</code></td><td>60</td><td>조작 모드에서 입력이 없으면 배경화면으로 돌아가는 시간(초).</td></tr>
           <tr><td><code>AutoUpdate</code></td><td>true</td><td>새 버전 자동 업데이트.</td></tr>
